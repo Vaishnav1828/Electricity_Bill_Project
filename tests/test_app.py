@@ -214,3 +214,20 @@ def test_database_from_the_first_version_still_opens(tmp_path):
     db.close()
     client = sign_up(create_app(tmp_path / "old.db", today=lambda: TODAY))
     assert "₹" in post(client, "/bills", month="2026-11", units="10")
+
+
+def test_online_redirects_to_https_and_protects_the_cookie(tmp_path):
+    client = create_app(tmp_path / "online.db", online=True, today=lambda: TODAY).test_client()
+    reply = client.get("/signup?x=1", headers={"X-Forwarded-Proto": "http"})
+    assert reply.headers["Location"] == "https://localhost/signup?x=1"
+    reply = client.post("/signup", data={"username": "asha", "password": "long enough"},
+                        headers={"X-Forwarded-Proto": "https"})
+    assert "Secure" in reply.headers["Set-Cookie"]
+
+
+def test_errors_return_to_the_same_page_but_never_another_site(app):
+    client = sign_up(app)
+    for referrer, target in (("https://localhost/bills?a=1", "/bills?a=1"), ("https://evil.example/bills", "/"),
+                             ("https://localhost//evil.example", "/evil.example")):
+        reply = client.post("/bills", data={"month": "x"}, headers={"Referer": referrer})
+        assert reply.headers["Location"] == target

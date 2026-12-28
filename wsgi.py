@@ -4,5 +4,6 @@ from pathlib import Path
 
 from billahead import create_app
 
-app = create_app(Path(os.environ.get("BILLAHEAD_DB", Path(__file__).parent / "billahead.db")),
-                 secure_cookies=True)
+ROOT = Path(__file__).parent
+app = create_app(Path(os.environ.get("BILLAHEAD_DB", ROOT / "billahead.db")),
+                 first_bills=ROOT / "data" / "cleaned_electricity.csv", online=True)

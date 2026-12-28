@@ -31,6 +31,22 @@ Then open <http://127.0.0.1:5050>. The first account you create starts with the 
 
 > **Check your load first.** The app starts with Bangalore (BESCOM) home prices and a 2 kW sanctioned load. Open **Rates** and enter the load printed on your bill, and your Gruha Jyothi units if you're registered.
 
+## Put it online for free
+
+[PythonAnywhere](https://www.pythonanywhere.com/pricing/)'s free plan keeps the saved data and needs no bank card.
+
+1. Create a **Beginner** account. The username becomes your link: `https://USERNAME.pythonanywhere.com`.
+2. On the **Web** tab, choose **Add a new web app**, **Manual configuration**, **Python 3.13**.
+3. Open a **Bash** console from the **Consoles** tab, paste this and press Enter:
+
+```bash
+git clone https://github.com/Vaishnav1828/Electricity_Bill_Project.git && bash Electricity_Bill_Project/deploy/pythonanywhere.sh
+```
+
+To update it later, run `bash Electricity_Bill_Project/deploy/pythonanywhere.sh`. Free web apps stop after a month unless you extend them: click the button on the Web tab, or the link in the reminder email. Your data is kept either way.
+
+Anyone with the link can create an account, and each person sees only their own homes.
+
 ## Bangalore prices
 
 For BESCOM homes (LT-1), checked on 28 December 2026:

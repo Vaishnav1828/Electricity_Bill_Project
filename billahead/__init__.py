@@ -2,6 +2,7 @@
 import time
 from datetime import date
 from decimal import Decimal
+from urllib.parse import urlsplit
 
 from flask import Flask, flash, g, redirect, render_template, request, session, url_for
 
@@ -29,13 +30,13 @@ def plain(value):
     return f"{value:f}" if isinstance(value, Decimal) else value
 
 
-def create_app(database, first_bills=None, demo=False, secure_cookies=False, today=date.today):
+def create_app(database, first_bills=None, demo=False, online=False, today=date.today):
     app = Flask(__name__)
     store = Store(database)
     app.secret_key = store.set_up()
     store.close()
     app.config.update(DATABASE=database, FIRST_BILLS=first_bills, DEMO=demo, TODAY=today,
-                      SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=secure_cookies,
+                      SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=online,
                       MAX_CONTENT_LENGTH=1_000_000)
     if demo:  # a separate cookie, so trying the demo doesn't sign you out of your own copy
         app.config["SESSION_COOKIE_NAME"] = "billahead_demo"
@@ -46,6 +47,9 @@ def create_app(database, first_bills=None, demo=False, secure_cookies=False, tod
     def open_store():
         if request.endpoint == "static":
             return None
+        # Log-in only works over https when online, so send plain http visitors there.
+        if online and request.headers.get("X-Forwarded-Proto") == "http":
+            return redirect(request.url.replace("http://", "https://", 1))
         # Only accept form posts that come from this site's own pages.
         origin = request.headers.get("Origin")
         if request.method == "POST" and origin and origin.split("://")[-1] != request.host:
@@ -100,9 +104,11 @@ def create_app(database, first_bills=None, demo=False, secure_cookies=False, tod
 
 def back_url():
     """The page the form was on, never another site."""
-    referrer = request.referrer or ""
-    start = request.host_url
-    return "/" + referrer[len(start):] if referrer.startswith(start) else url_for("pages.this_month")
+    referrer = urlsplit(request.referrer or "")
+    if referrer.netloc != request.host:
+        return url_for("pages.this_month")
+    # One leading slash only: "//name" would lead to another site.
+    return "/" + referrer.path.lstrip("/") + (f"?{referrer.query}" if referrer.query else "")
 
 
 class LoginLimiter:
