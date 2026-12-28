@@ -22,11 +22,19 @@
       {{ nav('pages.savings', 'Savings', ['pages.savings']) }}
       {{ nav('pages.rates', 'Rates', ['pages.rates']) }}
     </nav>
-    <a class="home" href="{{ url_for('accounts.homes') }}" title="Homes and account">{{ g.home.name }}</a>
+    <div class="who">
+      <a class="home" href="{{ url_for('accounts.homes') }}" title="Homes and account">{{ g.home.name }}</a>
+      <form method="post" action="{{ url_for('accounts.logout') }}"><button class="quiet small" title="Logged in as {{ g.user.username }}">Log out</button></form>
+    </div>
+    {% else %}
+    <div class="who">
+      <a class="button small{{ ' quiet' if request.endpoint != 'accounts.login' }}" href="{{ url_for('accounts.login') }}">Log in</a>
+      <a class="button small{{ ' quiet' if request.endpoint != 'accounts.signup' }}" href="{{ url_for('accounts.signup') }}">Sign up</a>
+    </div>
     {% endif %}
   </div>
 </header>
-{% if demo %}<p class="demo">You are looking at made-up data. Run <code>python app.py</code> without <code>--demo</code> to use your own.</p>{% endif %}
+{% if demo %}<p class="demo">You are looking at made-up data. Close this and double-click <code>start.bat</code> to use your own.</p>{% endif %}
 <main class="wrap">
   {% for kind, text in get_flashed_messages(with_categories=true) %}
   <p class="flash {{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">{{ text }}</p>

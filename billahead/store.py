@@ -109,6 +109,10 @@ class Store:
     def user(self, user_id):
         return self.db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
 
+    def set_password(self, user_id, password_hash):
+        with self.db:
+            self.db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (password_hash, user_id))
+
     # Homes
     def homes(self, user_id):
         return self.db.execute("SELECT * FROM homes WHERE user_id = ? ORDER BY id", (user_id,)).fetchall()

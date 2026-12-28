@@ -57,7 +57,7 @@ def create_app(database, first_bills=None, demo=False, online=False, today=date.
                                    text="Go back to the app and try again."), 403
         g.store = Store(app.config["DATABASE"])
         g.user = g.home = None
-        user_id = app.config.get("DEMO_USER") if demo else session.get("user_id")
+        user_id = session.get("user_id")
         if user_id:
             g.user = g.store.user(user_id)
         if g.user is None:

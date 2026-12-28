@@ -1,8 +1,12 @@
 """Made-up data for `python app.py --demo`."""
 from datetime import timedelta
 
+from werkzeug.security import generate_password_hash
+
 from .months import first_day, month_of, shift
 from .store import Store
+
+USERNAME, PASSWORD = "demo", "demo1234"  # shown on the demo's log-in page
 
 # Typical units for January to December in a home that runs an AC in summer.
 YEAR = [118, 112, 156, 232, 318, 296, 238, 221, 204, 163, 124, 121]
@@ -13,8 +17,7 @@ def fill_with_demo_data(app):
     today = app.config["TODAY"]()
     this_month = month_of(today)
     store = Store(app.config["DATABASE"])
-    # No password works for this account: the demo signs you in by itself.
-    app.config["DEMO_USER"] = store.add_user("demo", "!")
+    user_id = store.add_user(USERNAME, generate_password_hash(PASSWORD))
     store.rename_home("Family home")
     for back in range(18, 0, -1):
         month = shift(this_month, -back)
@@ -41,7 +44,7 @@ def fill_with_demo_data(app):
         numbers.append((store.rooms()[-1]["id"], start, start + round(latest["units"] * share)))
     store.save_room_readings(latest["month"], numbers)
     main_home = store.home_id
-    store.add_home(app.config["DEMO_USER"], "Shop")
+    store.add_home(user_id, "Shop")
     for back in range(14, 0, -1):
         store.add_bill(shift(this_month, -back), 88 + WOBBLE[-back] // 2 + (14 - back))
     store.use_home(main_home)

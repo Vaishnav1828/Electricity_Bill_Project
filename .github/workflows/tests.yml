@@ -15,3 +15,25 @@ jobs:
           python-version: "3.13"
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python -m pytest -q
+
+  windows-start:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: start.bat and start-demo.bat open the app
+        shell: pwsh
+        run: |
+          foreach ($start in @(@("start.bat", 5050), @("start-demo.bat", 5051))) {
+            $file, $port = $start
+            Start-Process cmd -ArgumentList "/c", $file, "--no-browser", "--port", $port -RedirectStandardOutput "$file.log" -RedirectStandardError "$file.err"
+            $page = $null
+            foreach ($try in 1..60) {
+              try { $page = (Invoke-WebRequest "http://127.0.0.1:$port/login").Content; break } catch { Start-Sleep 2 }
+            }
+            Get-Content "$file.log", "$file.err"
+            if ($page -notmatch "Log in") { throw "$file did not start the app" }
+          }
+          if ($page -notmatch "demo1234") { throw "The demo's password is missing" }

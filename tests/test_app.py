@@ -6,7 +6,7 @@ import pytest
 
 from billahead import create_app
 from billahead.accounts import limiter
-from billahead.demo import fill_with_demo_data
+from billahead.demo import PASSWORD, USERNAME, fill_with_demo_data
 
 FIRST_BILLS = Path(__file__).parent.parent / "data" / "cleaned_electricity.csv"
 TODAY = date(2026, 12, 28)
@@ -171,8 +171,12 @@ def test_homes(app):
 def test_demo_works_on_any_day(tmp_path, today):
     app = create_app(tmp_path / "demo.db", demo=True, today=lambda: today)
     fill_with_demo_data(app)
+    client = app.test_client()
+    page = client.get("/login").text
+    assert PASSWORD in page
+    client.post("/login", data={"username": USERNAME, "password": PASSWORD})
     for url in ("/", "/bills", "/analytics", "/split", "/savings", "/rates", "/homes"):
-        assert app.test_client().get(url).status_code == 200
+        assert client.get(url).status_code == 200
 
 
 def test_bangalore_settings(app):
@@ -231,3 +235,22 @@ def test_errors_return_to_the_same_page_but_never_another_site(app):
                              ("https://localhost//evil.example", "/evil.example")):
         reply = client.post("/bills", data={"month": "x"}, headers={"Referer": referrer})
         assert reply.headers["Location"] == target
+
+
+def test_log_in_and_log_out_are_on_every_page(app):
+    first = app.test_client().get("/signup").text
+    assert 'href="/login"' in first and 'href="/signup"' in first
+    client = sign_up(app)
+    for url in ("/", "/bills", "/analytics", "/homes"):
+        assert "Log out" in client.get(url).text
+    assert PASSWORD not in app.test_client().get("/login").text  # the demo's, never shown in the real app
+
+
+def test_changing_the_password(app):
+    client = sign_up(app)
+    assert "current password is wrong" in post(client, "/password", current="nope", new="another one")
+    assert "at least 8" in post(client, "/password", current="long enough", new="short")
+    assert "Password changed" in post(client, "/password", current="long enough", new="another one")
+    client.post("/logout")
+    assert client.post("/login", data={"username": "asha", "password": "long enough"}).status_code == 200
+    assert client.post("/login", data={"username": "asha", "password": "another one"}).status_code == 302

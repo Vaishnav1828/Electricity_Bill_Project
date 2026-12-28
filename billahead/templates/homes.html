@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Homes{% endblock %}
+{% block title %}Homes and account{% endblock %}
 {% block main %}
-<h1>Homes</h1>
+<h1>Homes and account</h1>
 <p class="lead">Each home has its own meter, bills, rates and rooms. Add one for every electricity connection you look after.</p>
 <ul class="list">
   {% for home in g.homes %}
@@ -30,7 +30,13 @@
     <button>Add home</button>
   </form>
 </section>
-{% if not demo %}
-<form method="post" action="{{ url_for('accounts.logout') }}" class="row"><span class="muted">Logged in as {{ g.user.username }}</span><button class="quiet">Log out</button></form>
-{% endif %}
+<section class="card">
+  <h2>Your account</h2>
+  <p>Logged in as <b>{{ g.user.username }}</b>.</p>
+  <form method="post" action="{{ url_for('accounts.change_password') }}" class="row">
+    <label class="grow">Current password <input name="current" type="password" autocomplete="current-password" required></label>
+    <label class="grow">New password <input name="new" type="password" autocomplete="new-password" minlength="8" required></label>
+    <button>Change password</button>
+  </form>
+</section>
 {% endblock %}
