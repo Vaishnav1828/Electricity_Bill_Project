@@ -7,12 +7,12 @@ from urllib.parse import quote
 from flask import (Blueprint, Response, abort, current_app, flash, g, jsonify, redirect, render_template, request,
                    url_for)
 
-from . import insights, money, units_text
+from . import analytics, bescom, insights, money, units_text
 from .accounts import clean_name
 from .months import month_name, month_of, parse_month, shift
 from .pdf import bill_pdf
 from .split import split_bill
-from .store import read_bills_csv
+from .store import Plan, read_bills_csv
 from .tariff import SAMPLE, Tariff, to_number
 
 bp = Blueprint("pages", __name__)
@@ -32,15 +32,16 @@ def history(bills):
     return {bill["month"]: bill["units"] for bill in bills}
 
 
-def optional_amount(text, label):
-    return to_number(text, label, high=10_000_000) if (text or "").strip() else None
+def optional_amount(text, label, low=0, high=10_000_000):
+    return to_number(text, label, low, high) if (text or "").strip() else None
 
 
 # ---------- This month ----------
 
 @bp.get("/")
 def this_month():
-    store, tariff = g.store, g.store.current_tariff()
+    store, plan_now = g.store, g.store.current_plan()
+    tariff = plan_now.on(month_of(today()))
     bills, readings, budget = store.bills(), store.readings(), store.budget()
     now = insights.month_so_far(readings, today())
     chart = plan = None
@@ -58,21 +59,20 @@ def this_month():
                     "per_day": left / now["days_left"] if now["days_left"] else 0}
     guess = insights.forecast(history(bills))
     if guess:
-        guess["cost"] = tariff.total(guess["units"])
+        guess["cost"] = plan_now.on(guess["month"]).total(guess["units"])
     unusual = insights.unusual_months(history(bills))
-    recent = [describe(unusual[b["month"]], b, store) for b in bills[-6:] if b["month"] in unusual]
+    recent = [describe(unusual[b["month"]], b) for b in bills[-6:] if b["month"] in unusual]
     return render_template(
-        "this_month.html", now=now, chart=chart, plan=plan, budget=budget, guess=guess, is_sample=tariff == SAMPLE,
+        "this_month.html", now=now, chart=chart, plan=plan, budget=budget, guess=guess, bescom=plan_now.bescom,
         bills=bills, readings=readings,
         unusual=recent[::-1][:3],
         wrong=[b for b in bills[-6:] if b["difference"] is not None and abs(b["difference"]) >= 5][::-1],
         finished=insights.finished_months(readings, history(bills)))
 
 
-def describe(odd, bill, store):
+def describe(odd, bill):
     """Add what the extra (or saved) units did to the bill, at that bill's own rates."""
-    tariff = store.tariffs()[bill["tariff_id"]]
-    odd["cost_gap"] = tariff.total(odd["units"]) - tariff.total(odd["expected"])
+    odd["cost_gap"] = bill["tariff"].total(odd["units"]) - bill["tariff"].total(odd["expected"])
     return odd
 
 
@@ -128,7 +128,7 @@ def bills():
               "unusual": b["month"] in unusual} for b in everything[-18:]]
     if guess:
         chart.append({"month": month_name(guess["month"], short=True), "units": round(guess["units"], 1),
-                      "cost": float(g.store.current_tariff().total(guess["units"])), "forecast": True})
+                      "cost": float(g.store.current_plan().on(guess["month"]).total(guess["units"])), "forecast": True})
     return render_template("bills.html", bills=everything[::-1], unusual=unusual, chart=chart,
                            next_month=guess["month"] if guess else shift(month_of(today()), -1))
 
@@ -155,7 +155,7 @@ def bill(month):
     found = find_bill(month)
     units = history(g.store.bills())
     odd = insights.unusual_months(units).get(month)
-    return render_template("bill.html", bill=found, odd=describe(odd, found, g.store) if odd else None,
+    return render_template("bill.html", bill=found, odd=describe(odd, found) if odd else None,
                            last_year=units.get(shift(month, -12)))
 
 
@@ -163,7 +163,8 @@ def bill(month):
 def edit_bill(month):
     find_bill(month)
     g.store.update_bill(month, to_number(request.form.get("units"), "Units"),
-                        optional_amount(request.form.get("printed"), "The printed amount"))
+                        optional_amount(request.form.get("printed"), "The printed amount"),
+                        optional_amount(request.form.get("fuel"), "The fuel adjustment", low=-20, high=20))
     flash("Changes saved.")
     return redirect(url_for("pages.bill", month=month))
 
@@ -271,7 +272,7 @@ def back_to_split():
 
 @bp.get("/savings")
 def savings():
-    store, tariff = g.store, g.store.current_tariff()
+    store, tariff = g.store, g.store.current_plan().on(month_of(today()))
     items = store.appliances()
     for item in items:
         item["units"] = insights.appliance_units(item["watts"], item["quantity"], item["hours"])
@@ -321,36 +322,88 @@ def estimate():
         units = to_number(request.args.get("units"), "Units")
     except ValueError as problem:
         return jsonify(error=str(problem)), 400
-    return jsonify(total=float(g.store.current_tariff().total(units)))
+    try:
+        month = parse_month(request.args.get("month"))
+    except ValueError:
+        month = month_of(today())
+    return jsonify(total=float(g.store.current_plan().on(month).total(units)))
 
 
 # ---------- Rates ----------
 
-@bp.route("/rates", methods=["GET", "POST"])
+@bp.get("/rates")
 def rates():
-    current = g.store.current_tariff()
-    form = {"name": current.name, "fixed": current.fixed, "duty": current.duty_percent,
-            "slabs": [("" if limit is None else limit, rate) for limit, rate in current.slabs]}
-    problem = None
-    if request.method == "POST":
-        limits, prices = request.form.getlist("limit"), request.form.getlist("rate")
-        form = {"name": request.form.get("name", ""), "fixed": request.form.get("fixed", ""),
-                "duty": request.form.get("duty", ""), "slabs": list(zip(limits, prices))}
-        try:
-            if not prices or len(limits) != len(prices):
-                raise ValueError("Add at least one slab.")
-            slabs = [(to_number(limit, f"Slab {n}'s last unit", 1), to_number(price, f"Slab {n}'s rate", high=1000))
-                     for n, (limit, price) in enumerate(form["slabs"][:-1], 1)]
-            slabs.append((None, to_number(prices[-1], f"Slab {len(prices)}'s rate", high=1000)))
-            tariff = Tariff(clean_name(form["name"], "The name"), tuple(slabs),
-                            to_number(form["fixed"], "The fixed charge"),
-                            to_number(form["duty"], "Electricity duty", high=100))
-        except ValueError as error:
-            problem = str(error)
-        else:
-            g.store.save_tariff(tariff, bool(request.form.get("old_bills")))
-            flash("Rates saved.")
-            return redirect(url_for("pages.rates"))
-    return render_template("rates.html", form=form, problem=problem, current=current,
-                           is_sample=current == SAMPLE,
-                           examples=[current.bill(units) for units in (50, 100, 200, 300, 500)])
+    return show_rates()
+
+
+def show_rates(problem=None, slab_form=None, bescom_form=None):
+    plan = g.store.current_plan()
+    options, month = plan.bescom, month_of(today())
+    custom = plan.tariff or SAMPLE
+    slab_form = slab_form or {
+        "name": "" if options else custom.name, "fixed": custom.fixed, "duty": custom.duty_percent,
+        "slabs": [("" if limit is None else limit, rate) for limit, rate in custom.slabs]}
+    bescom_form = bescom_form or {
+        "load_kw": options["load_kw"] if options else 2,
+        "free_units": options["free_units"] or "" if options else "",
+        "true_up": options["true_up"] or "" if options else ""}
+    tariff = plan.on(month)
+    _, rate, per_kw, surcharge = bescom.prices_for(month)
+    prices = {"rate": rate, "per_kw": per_kw, "surcharge": surcharge, "fuel": bescom.FUEL.get(month),
+              "tax": bescom.TAX_PERCENT}
+    return render_template("rates.html", problem=problem, form=slab_form, bescom_form=bescom_form, options=options,
+                           current=tariff, prices=prices, month=month,
+                           examples=[tariff.bill(units) for units in (50, 100, 200, 300, 500)])
+
+
+@bp.post("/rates/bescom")
+def save_bescom():
+    form = request.form
+    try:
+        options = {"load_kw": to_number(form.get("load_kw"), "Sanctioned load", 0.25, 150),
+                   "free_units": optional_amount(form.get("free_units"), "Gruha Jyothi free units", high=200) or 0,
+                   "true_up": optional_amount(form.get("true_up"), "The true-up charge", high=100_000) or 0,
+                   "confirmed": True}
+    except ValueError as error:
+        return show_rates(str(error), bescom_form=form)
+    g.store.save_plan(Plan(bescom_options=options), bool(form.get("old_bills")))
+    flash("Bangalore prices saved.")
+    return redirect(url_for("pages.rates"))
+
+
+@bp.post("/rates/slabs")
+def save_slabs():
+    limits, prices = request.form.getlist("limit"), request.form.getlist("rate")
+    form = {"name": request.form.get("name", ""), "fixed": request.form.get("fixed", ""),
+            "duty": request.form.get("duty", ""), "slabs": list(zip(limits, prices))}
+    try:
+        if not prices or len(limits) != len(prices):
+            raise ValueError("Add at least one slab.")
+        slabs = [(to_number(limit, f"Slab {n}'s last unit", 1), to_number(price, f"Slab {n}'s rate", high=1000))
+                 for n, (limit, price) in enumerate(form["slabs"][:-1], 1)]
+        slabs.append((None, to_number(prices[-1], f"Slab {len(prices)}'s rate", high=1000)))
+        tariff = Tariff(clean_name(form["name"], "The name"), tuple(slabs),
+                        to_number(form["fixed"], "The fixed charge"),
+                        to_number(form["duty"], "Electricity duty", high=100))
+    except ValueError as error:
+        return show_rates(str(error), slab_form=form)
+    g.store.save_plan(Plan(tariff), bool(request.form.get("old_bills")))
+    flash("Rates saved.")
+    return redirect(url_for("pages.rates"))
+
+
+# ---------- Analytics ----------
+
+@bp.get("/analytics")
+def usage():
+    """One person's usage: this home, or all of their homes together."""
+    everywhere = request.args.get("home") == "all" and len(g.homes) > 1
+    period = {"6": 6, "24": 24}.get(request.args.get("months"), 12)
+    homes = []
+    for home in g.homes if everywhere else [g.home]:
+        g.store.use_home(home["id"])
+        homes.append({"name": home["name"], "bills": g.store.bills()})
+    g.store.use_home(g.home["id"])
+    report = analytics.report(homes, period)
+    daily = [] if everywhere else analytics.daily_use(g.store.readings(), today())
+    return render_template("analytics.html", report=report, daily=daily, everywhere=everywhere, period=period)

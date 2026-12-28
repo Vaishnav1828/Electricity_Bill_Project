@@ -10,21 +10,18 @@
     <div class="scroll"><table>
       <thead><tr><th>Charge</th><th class="n">How</th><th class="n">Amount</th></tr></thead>
       <tbody>
-      {% for line in bill.lines %}
-        <tr><td>{% if line.end %}Units {{ (line.start + 1)|units }} to {{ line.end|units }}{% else %}Units above {{ line.start|units }}{% endif %}</td>
-          <td class="n">{{ line.units|units }} × ₹{{ line.rate }}</td><td class="n">{{ line.amount|money(2) }}</td></tr>
+      {% for label, how, amount in bill.rows %}
+        <tr><td>{{ label }}</td><td class="n">{{ how }}</td><td class="n">{{ amount|money(2) }}</td></tr>
       {% endfor %}
-        <tr><td>Fixed charge</td><td></td><td class="n">{{ bill.fixed|money(2) }}</td></tr>
-        <tr><td>Electricity duty</td><td class="n">{{ bill.duty_percent|units }}%</td><td class="n">{{ bill.duty|money(2) }}</td></tr>
       </tbody>
       <tfoot><tr><th>Total</th><td></td><td class="n">{{ bill.total|money(2) }}</td></tr></tfoot>
     </table></div>
-    <p class="muted">Rates used: {{ bill.tariff_name }}</p>
+    <p class="muted">Rates used: {{ bill.tariff_name }}.{% if bill.fuel_unknown %} This month's fuel adjustment isn't in the app, so it's left out. Copy it from your bill to be exact.{% endif %}</p>
 
     {% if bill.printed is not none %}
       {% if bill.difference|abs < 5 %}<p class="note good"><b>✓ The printed bill is right.</b> {{ bill.printed|money(2) }} matches these units and rates.</p>
       {% else %}<div class="note bad"><p><b>▲ The printed bill is {{ bill.difference|abs|money(2) }} {{ 'more' if bill.difference > 0 else 'less' }}</b> than these units should cost.</p>
-        <p>Check these on the bill: the units match your meter, the <a href="{{ url_for('pages.rates') }}">rates</a> here match the ones printed, and there are no arrears, late fees or extra charges.</p></div>{% endif %}
+        <p>Check these on the bill: the units match your meter, the <a href="{{ url_for('pages.rates') }}">rates</a> here and the sanctioned load match the ones printed, and there are no arrears, late fees or extra charges.</p></div>{% endif %}
     {% endif %}
     {% if odd %}
     <div class="note"><p><b>{{ 'Higher' if odd.gap > 0 else 'Lower' }} than expected.</b> {{ 'Last year and your recent bills' if odd.compared_to == 'last_year' else 'Your bills just before it' }} pointed to about {{ odd.expected|units }} units. The difference {{ 'added' if odd.gap > 0 else 'saved' }} about {{ odd.cost_gap|abs|money }}.</p>
@@ -39,6 +36,7 @@
       <form method="post" class="stack">
         <label>Units used <input name="units" inputmode="decimal" value="{{ '%g'|format(bill.units) }}" required></label>
         <label>Amount on the printed bill (₹) <input name="printed" inputmode="decimal" value="{{ bill.printed|plain if bill.printed is not none }}"><small>Enter it to check the bill for mistakes.</small></label>
+        {% if bill.is_bescom %}<label>Fuel adjustment (₹ a unit) <input name="fuel" value="{{ bill.fuel_rate|plain if not bill.fuel_unknown }}"><small>FPPCA on your bill. Use a minus sign if it's money back.</small></label>{% endif %}
         <button>Save changes</button>
       </form>
       <details class="confirm"><summary>Delete this bill</summary>

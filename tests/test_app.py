@@ -30,7 +30,7 @@ def post(client, url, **data):
 
 def test_pages_need_a_login(app):
     sign_up(app)
-    for url in ("/", "/bills", "/split", "/savings", "/rates", "/homes", "/bills.csv", "/api/estimate?units=5"):
+    for url in ("/", "/bills", "/analytics", "/split", "/savings", "/rates", "/homes", "/bills.csv", "/api/estimate?units=5"):
         assert app.test_client().get(url).headers["Location"] == "/login"
 
 
@@ -82,10 +82,10 @@ def test_posts_from_other_sites_are_refused(app):
 
 def test_bill_life_cycle_and_check(app):
     client = sign_up(app)
-    assert "₹577.50" in post(client, "/bills", month="2025-05", units="120")
+    assert "₹1,091.84" in post(client, "/bills", month="2025-05", units="120")
     assert "already has a bill" in post(client, "/bills", month="2025-05", units="1")
-    assert "is right" in post(client, "/bills/2025-05", units="120", printed="578")
-    assert "₹122.50 more" in post(client, "/bills/2025-05", units="120", printed="700")
+    assert "is right" in post(client, "/bills/2025-05", units="120", printed="1092")
+    assert "₹108.16 more" in post(client, "/bills/2025-05", units="120", printed="1200")
     assert client.get("/bills/2025-05/bill.pdf").data.startswith(b"%PDF")
     assert "deleted" in post(client, "/bills/2025-05/delete")
     assert client.get("/bills/2025-05").status_code == 404
@@ -119,11 +119,11 @@ def test_csv_import_is_all_or_nothing(app):
 def test_new_rates_leave_old_bills_alone_unless_asked(app):
     client = sign_up(app)
     rates = {"name": "My company", "limit": ["100", ""], "rate": ["1", "2"], "fixed": "0", "duty": "0"}
-    client.post("/rates", data=rates)
-    assert "₹997.50" in client.get("/bills/2025-04").text
-    client.post("/rates", data=rates | {"old_bills": "1"})
+    client.post("/rates/slabs", data=rates)
+    assert "₹1,626.40" in client.get("/bills/2025-04").text
+    client.post("/rates/slabs", data=rates | {"old_bills": "1"})
     assert "₹300.00" in client.get("/bills/2025-04").text
-    bad = client.post("/rates", data=rates | {"limit": ["100", "50", ""], "rate": ["1", "2", "3"]}).text
+    bad = client.post("/rates/slabs", data=rates | {"limit": ["100", "50", ""], "rate": ["1", "2", "3"]}).text
     assert "higher number of units" in bad and 'value="50"' in bad
 
 
@@ -171,5 +171,46 @@ def test_homes(app):
 def test_demo_works_on_any_day(tmp_path, today):
     app = create_app(tmp_path / "demo.db", demo=True, today=lambda: today)
     fill_with_demo_data(app)
-    for url in ("/", "/bills", "/split", "/savings", "/rates", "/homes"):
+    for url in ("/", "/bills", "/analytics", "/split", "/savings", "/rates", "/homes"):
         assert app.test_client().get(url).status_code == 200
+
+
+def test_bangalore_settings(app):
+    client = sign_up(app)
+    assert "with a 2 kW load" in client.get("/").text
+    client.post("/rates/bescom", data={"load_kw": "3", "free_units": "", "true_up": "", "old_bills": "1"})
+    assert "with a 2 kW load" not in client.get("/").text
+    assert "₹435.00" in client.get("/bills/2025-04").text  # 3 kW x ₹145
+    client.post("/rates/bescom", data={"load_kw": "3", "free_units": "200", "old_bills": "1"})
+    page = client.get("/bills/2025-04").text
+    assert "Gruha Jyothi" in page and "₹0.00" in page
+    assert "Sanctioned load must be" in client.post("/rates/bescom", data={"load_kw": "x"}).text
+
+
+def test_fuel_adjustment_can_be_typed_in(app):
+    client = sign_up(app)
+    assert "left out" in client.get("/bills/2025-04").text
+    page = post(client, "/bills/2025-04", units="200", fuel="-0.50")
+    assert "−₹100.00" in page and "left out" not in page
+    assert client.get("/bills/2025-04/bill.pdf").status_code == 200
+
+
+def test_analytics_is_private_and_can_cover_all_homes(app):
+    asha, ravi = sign_up(app), sign_up(app, "ravi")
+    assert "560 units" in asha.get("/analytics").text
+    assert "Your usage shows here" in ravi.get("/analytics?home=all").text
+    post(asha, "/homes", name="Shop")
+    post(asha, "/bills", month="2025-04", units="40")
+    assert "600 units" in asha.get("/analytics?home=all").text
+    assert ">40 units" in asha.get("/analytics").text
+
+
+def test_database_from_the_first_version_still_opens(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(tmp_path / "old.db")
+    db.executescript("""CREATE TABLE tariffs (id INTEGER PRIMARY KEY, home_id INTEGER, name TEXT, slabs TEXT,
+        fixed TEXT, duty_percent TEXT); CREATE TABLE bills (home_id INTEGER, month TEXT, units REAL,
+        printed_amount TEXT, tariff_id INTEGER, PRIMARY KEY (home_id, month));""")
+    db.close()
+    client = sign_up(create_app(tmp_path / "old.db", today=lambda: TODAY))
+    assert "₹" in post(client, "/bills", month="2026-11", units="10")

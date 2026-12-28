@@ -7,8 +7,9 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 
+from . import bescom
 from .months import parse_month
-from .tariff import SAMPLE, Tariff, to_number
+from .tariff import Tariff, to_number
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS app (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -39,6 +40,28 @@ CREATE TABLE IF NOT EXISTS room_readings (
 """
 
 
+# Columns added after the first version. Older database files get them on the next start.
+NEW_COLUMNS = (("tariffs", "bescom TEXT"), ("bills", "fuel TEXT"))
+
+
+class Plan:
+    """A home's prices. BESCOM prices depend on the month; typed-in ones don't."""
+
+    def __init__(self, tariff=None, bescom_options=None):
+        self.tariff, self.bescom = tariff, bescom_options
+
+    def on(self, month, fuel=None):
+        """The tariff for a month, with that month's fuel adjustment if you know it."""
+        if self.bescom:
+            return bescom.tariff_for(month, self.bescom["load_kw"], self.bescom["free_units"],
+                                     self.bescom["true_up"], fuel)
+        return self.tariff
+
+
+DEFAULT_PLAN = Plan(bescom_options={"load_kw": Decimal(2), "free_units": Decimal(0), "true_up": Decimal(0),
+                                    "confirmed": False})
+
+
 class Store:
     """Database access. Everything below `use_home` works on that one home only."""
 
@@ -53,6 +76,10 @@ class Store:
 
     def set_up(self):
         self.db.executescript(SCHEMA)
+        for table, column in NEW_COLUMNS:
+            have = [row["name"] for row in self.db.execute(f"PRAGMA table_info({table})")]
+            if column.split()[0] not in have:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
         with self.db:
             self.db.execute("INSERT OR IGNORE INTO app VALUES ('secret_key', ?)", (secrets.token_hex(32),))
         return self.db.execute("SELECT value FROM app WHERE key = 'secret_key'").fetchone()[0]
@@ -92,7 +119,7 @@ class Store:
     def _insert_home(self, user_id, name):
         home_id = self.db.execute("INSERT INTO homes (user_id, name) VALUES (?, ?)", (user_id, name)).lastrowid
         self.home_id = home_id
-        self._insert_tariff(SAMPLE)
+        self._insert_plan(DEFAULT_PLAN)
         return home_id
 
     def add_home(self, user_id, name):
@@ -109,67 +136,83 @@ class Store:
 
     # Rates. A bill remembers the rates it was made with, so new rates never
     # change an old bill unless you ask for that.
-    def _insert_tariff(self, tariff):
-        slabs = json.dumps([[None if limit is None else str(limit), str(rate)] for limit, rate in tariff.slabs])
-        return self.db.execute("INSERT INTO tariffs (home_id, name, slabs, fixed, duty_percent) VALUES (?, ?, ?, ?, ?)",
-                               (self.home_id, tariff.name, slabs, str(tariff.fixed), str(tariff.duty_percent))).lastrowid
+    def _insert_plan(self, plan):
+        if plan.bescom:
+            options = json.dumps(plan.bescom, default=str)
+            row = ("Bangalore (BESCOM)", "[]", "0", "0", options)
+        else:
+            tariff = plan.tariff
+            slabs = json.dumps([[None if limit is None else str(limit), str(rate)] for limit, rate in tariff.slabs])
+            row = (tariff.name, slabs, str(tariff.fixed), str(tariff.duty_percent), None)
+        return self.db.execute("INSERT INTO tariffs (home_id, name, slabs, fixed, duty_percent, bescom) "
+                               "VALUES (?, ?, ?, ?, ?, ?)", (self.home_id, *row)).lastrowid
 
-    def tariffs(self):
-        return {row["id"]: Tariff(
-            row["name"],
-            tuple((None if limit is None else Decimal(limit), Decimal(rate))
-                  for limit, rate in json.loads(row["slabs"])),
-            Decimal(row["fixed"]), Decimal(row["duty_percent"]))
-            for row in self.db.execute("SELECT * FROM tariffs WHERE home_id = ? ORDER BY id", (self.home_id,))}
+    def plans(self):
+        found = {}
+        for row in self.db.execute("SELECT * FROM tariffs WHERE home_id = ? ORDER BY id", (self.home_id,)):
+            if row["bescom"]:
+                options = json.loads(row["bescom"])
+                for key in ("load_kw", "free_units", "true_up"):
+                    options[key] = Decimal(options[key])
+                found[row["id"]] = Plan(bescom_options=options)
+            else:
+                slabs = tuple((None if limit is None else Decimal(limit), Decimal(rate))
+                              for limit, rate in json.loads(row["slabs"]))
+                found[row["id"]] = Plan(Tariff(row["name"], slabs, Decimal(row["fixed"]),
+                                               Decimal(row["duty_percent"])))
+        return found
 
-    def current_tariff_id(self):
+    def current_plan_id(self):
         return self.db.execute("SELECT MAX(id) FROM tariffs WHERE home_id = ?", (self.home_id,)).fetchone()[0]
 
-    def current_tariff(self):
-        return self.tariffs()[self.current_tariff_id()]
+    def current_plan(self):
+        return self.plans()[self.current_plan_id()]
 
-    def save_tariff(self, tariff, change_old_bills):
+    def save_plan(self, plan, change_old_bills):
         with self.db:
-            new_id = self._insert_tariff(tariff)
+            new_id = self._insert_plan(plan)
             if change_old_bills:
                 self.db.execute("UPDATE bills SET tariff_id = ? WHERE home_id = ?", (new_id, self.home_id))
 
     # Bills
     def bills(self):
         """All bills, oldest first, each with its full breakdown."""
-        tariffs = self.tariffs()
+        plans = self.plans()
         rows = self.db.execute("SELECT * FROM bills WHERE home_id = ? ORDER BY month", (self.home_id,))
-        return [self._bill(row, tariffs) for row in rows]
+        return [self._bill(row, plans) for row in rows]
 
     def bill(self, month):
         row = self.db.execute("SELECT * FROM bills WHERE home_id = ? AND month = ?", (self.home_id, month)).fetchone()
-        return self._bill(row, self.tariffs()) if row else None
+        return self._bill(row, self.plans()) if row else None
 
     @staticmethod
-    def _bill(row, tariffs):
-        tariff = tariffs[row["tariff_id"]]
+    def _bill(row, plans):
+        plan = plans[row["tariff_id"]]
+        tariff = plan.on(row["month"], None if row["fuel"] is None else Decimal(row["fuel"]))
         bill = tariff.bill(row["units"])
         printed = Decimal(row["printed_amount"]) if row["printed_amount"] is not None else None
-        bill.update(month=row["month"], units=row["units"], tariff_id=row["tariff_id"],
-                    tariff_name=tariff.name, printed=printed,
-                    difference=None if printed is None else printed - bill["total"])
+        bill.update(month=row["month"], units=row["units"], tariff=tariff, tariff_name=tariff.name, printed=printed,
+                    difference=None if printed is None else printed - bill["total"], is_bescom=bool(plan.bescom),
+                    fuel_unknown=bool(plan.bescom) and row["fuel"] is None and row["month"] not in bescom.FUEL)
         return bill
 
     def add_bill(self, month, units, printed=None):
         """Returns False if that month already has a bill."""
         try:
             with self.db:
-                self.db.execute("INSERT INTO bills VALUES (?, ?, ?, ?, ?)",
+                self.db.execute("INSERT INTO bills (home_id, month, units, printed_amount, tariff_id) "
+                                "VALUES (?, ?, ?, ?, ?)",
                                 (self.home_id, month, float(units), None if printed is None else str(printed),
-                                 self.current_tariff_id()))
+                                 self.current_plan_id()))
             return True
         except sqlite3.IntegrityError:
             return False
 
-    def update_bill(self, month, units, printed):
+    def update_bill(self, month, units, printed, fuel=None):
         with self.db:
-            self.db.execute("UPDATE bills SET units = ?, printed_amount = ? WHERE home_id = ? AND month = ?",
-                            (float(units), None if printed is None else str(printed), self.home_id, month))
+            self.db.execute("UPDATE bills SET units = ?, printed_amount = ?, fuel = ? WHERE home_id = ? AND month = ?",
+                            (float(units), None if printed is None else str(printed),
+                             None if fuel is None else str(fuel), self.home_id, month))
 
     def delete_bill(self, month):
         with self.db:
@@ -182,7 +225,7 @@ class Store:
             self._upsert_bills(rows)
 
     def _upsert_bills(self, rows):
-        tariff_id = self.current_tariff_id()
+        tariff_id = self.current_plan_id()
         self.db.executemany(
             "INSERT INTO bills (home_id, month, units, printed_amount, tariff_id) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(home_id, month) DO UPDATE SET units = excluded.units, "

@@ -4,7 +4,7 @@ The rule:
   * Everyone pays the same average price per unit, so nobody is blamed for the
     units that happened to fall in the most expensive slab.
   * Units no room's meter counted (stairs, pump, wiring loss) are shared equally.
-  * The fixed charge, with its duty, is shared equally.
+  * The fixed charge, with any tax on it, is shared equally.
 The shares always add up to the bill, to the paisa.
 """
 from decimal import ROUND_DOWN, Decimal
@@ -22,7 +22,7 @@ def split_bill(bill, rooms):
     room_units = [Decimal(str(room["units"])) for room in rooms]
     counted = sum(room_units)
 
-    fixed = min(total, rupees(bill["fixed"] * (1 + bill["duty_percent"] / 100)))
+    fixed = min(total, bill["standing"])
     energy = total - fixed
     # If the rooms' meters add up to more than the main one, spread the cost over what they show.
     units_paid_for = max(main_units, counted)

@@ -48,7 +48,7 @@
 <p class="lead">Write down the number on your meter today, then again in a few days. That's enough to predict this month's bill.</p>
 {% endif %}
 
-{% if is_sample and (now or guess) %}<p class="note bad"><b>▲ These amounts use sample rates, not your state's.</b> <a href="{{ url_for('pages.rates') }}">Enter the rates from your bill</a> to make them right.</p>{% endif %}
+{% if bescom and not bescom.confirmed and (now or guess) %}<p class="note">These amounts use Bangalore (BESCOM) home prices with a {{ bescom.load_kw|plain }} kW load. <a href="{{ url_for('pages.rates') }}">Check your load and Gruha Jyothi units</a> to make them exact.</p>{% endif %}
 
 <div class="columns">
   <section class="card">

@@ -7,10 +7,11 @@ from .months import month_name
 def bill_pdf(bill, history, money):
     # The built-in PDF fonts have no rupee sign, so amounts say "Rs."
     def rs(amount):
-        return "Rs. " + money(amount, 2).replace("₹", "")
+        return safe(money(amount, 2))
 
     def safe(text):
-        return text.replace("₹", "Rs. ").replace("–", "-").encode("latin-1", "replace").decode("latin-1")
+        text = text.replace("₹", "Rs. ").replace("−", "-").replace("×", "x")
+        return text.encode("latin-1", "replace").decode("latin-1")
 
     pdf = FPDF(format="A4")
     pdf.set_title(f"Electricity bill, {month_name(bill['month'])}")
@@ -38,11 +39,8 @@ def bill_pdf(bill, history, money):
 
     pdf.set_draw_color(200)
     row("Charge", "How", "Amount", bold=True)
-    for line in bill["lines"]:
-        span = f"Units {line['start'] + 1:f} to {line['end']:f}" if line["end"] else f"Units above {line['start']:f}"
-        row(span, f"{float(line['units']):g} x Rs. {line['rate']}", rs(line["amount"]))
-    row("Fixed charge", "", rs(bill["fixed"]))
-    row("Electricity duty", f"{bill['duty_percent']:f}%", rs(bill["duty"]))
+    for label, how, amount in bill["rows"]:
+        row(label, safe(how), rs(amount))
     row("Total", "", rs(bill["total"]), bold=True)
     if bill["printed"] is not None:
         row("Amount on the printed bill", "", rs(bill["printed"]))

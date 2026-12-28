@@ -80,31 +80,78 @@ function billsChart(box, data, measure) {
   const slot = (area.right - area.left) / data.length, wide = Math.min(24, slot - 2);
   const every = Math.ceil(52 / slot);
   data.forEach((d, i) => {
-    const middle = area.left + slot * (i + 0.5), top = y(d[measure]), r = Math.min(4, area.bottom - top, wide / 2);
+    const middle = area.left + slot * (i + 0.5), top = y(d[measure]);
     const value = measure === "cost" ? rupee(d.cost) : `${d.units.toLocaleString("en-IN")} units`;
     const other = measure === "cost" ? `${d.units.toLocaleString("en-IN")} units` : rupee(d.cost);
     const about = `${d.month}${d.forecast ? " forecast" : ""}, ${other}${d.unusual ? ", unusual" : ""}`;
     const group = draw(svg, "g", { tabindex: 0, role: "img", "aria-label": `${value}, ${about}` });
     draw(group, "path", { class: d.forecast ? "column pale" : "column",
-      d: `M${middle - wide / 2},${area.bottom}V${top + r}q0,${-r} ${r},${-r}h${wide - 2 * r}q${r},0 ${r},${r}V${area.bottom}Z` });
+      d: columnPath(middle - wide / 2, wide, top, area.bottom) });
     if (d.unusual) draw(group, "text", { class: "strong", x: middle, y: top - 7, "text-anchor": "middle" }, "▲");
     draw(group, "rect", { class: "hit", x: middle - slot / 2, y: area.top, width: slot, height: area.bottom - area.top });
     if ((data.length - 1 - i) % every === 0) {
       draw(svg, "text", { x: middle, y: area.bottom + 19, "text-anchor": "middle" }, d.month.replace(/ 20(\d\d)$/, " $1"));
     }
-    for (const on of ["pointerenter", "focus"]) group.addEventListener(on, () => showTip(middle, value, about));
-    for (const off of ["pointerleave", "blur"]) group.addEventListener(off, () => { tip.hidden = true; });
+    hoverable(group, tip, () => showTip(middle, value, about));
   });
+}
+
+const amount = (n) => n.toLocaleString("en-IN");
+
+function columnPath(left, wide, top, bottom) {
+  const r = Math.max(0, Math.min(4, bottom - top, wide / 2));
+  return `M${left},${bottom}V${top + r}q0,${-r} ${r},${-r}h${wide - 2 * r}q${r},0 ${r},${r}V${bottom}Z`;
+}
+
+function hoverable(node, tip, show) {
+  for (const on of ["pointerenter", "focus"]) node.addEventListener(on, show);
+  for (const off of ["pointerleave", "blur"]) node.addEventListener(off, () => { tip.hidden = true; });
+}
+
+// Two columns a month: a year earlier, then this period.
+function yearsChart(box, data) {
+  const compare = data.some((d) => d.before !== null);
+  const { svg, area, y, tip, showTip } = frame(box, Math.max(...data.map((d) => Math.max(d.units, d.before || 0))) * 1.05, amount, "Units by month");
+  const slot = (area.right - area.left) / data.length;
+  const wide = Math.min(compare ? 16 : 24, (slot - 4) / (compare ? 2 : 1) - 1), every = Math.ceil(52 / slot);
+  data.forEach((d, i) => {
+    const middle = area.left + slot * (i + 0.5), start = compare ? middle - wide - 1 : middle - wide / 2;
+    const about = d.before === null ? d.month : `${d.month}. ${d.beforeMonth}: ${amount(d.before)}`;
+    const group = draw(svg, "g", { tabindex: 0, role: "img", "aria-label": `${amount(d.units)} units, ${about}` });
+    if (d.before !== null) draw(group, "path", { class: "column before", d: columnPath(start, wide, y(d.before), area.bottom) });
+    draw(group, "path", { class: "column", d: columnPath(compare ? middle + 1 : start, wide, y(d.units), area.bottom) });
+    draw(group, "rect", { class: "hit", x: middle - slot / 2, y: area.top, width: slot, height: area.bottom - area.top });
+    if ((data.length - 1 - i) % every === 0) draw(svg, "text", { x: middle, y: area.bottom + 19, "text-anchor": "middle" }, d.month.replace(/ 20(\d\d)$/, " $1"));
+    hoverable(group, tip, () => showTip(middle, `${amount(d.units)} units`, about));
+  });
+}
+
+// One column per gap between readings, as wide as the days it covers.
+function dailyChart(box, data) {
+  const { svg, area, y, tip, showTip } = frame(box, Math.max(...data.map((d) => d.perDay)) * 1.05, amount, "Units a day between readings");
+  const days = data.reduce((sum, d) => sum + d.days, 0);
+  let left = area.left;
+  data.forEach((d, i) => {
+    const wide = d.days / days * (area.right - area.left), about = `a day, ${d.from} to ${d.to}`, middle = left + wide / 2;
+    const group = draw(svg, "g", { tabindex: 0, role: "img", "aria-label": `${amount(d.perDay)} units ${about}` });
+    draw(group, "path", { class: "column", d: columnPath(left + 1, Math.max(1, wide - 2), y(d.perDay), area.bottom) });
+    draw(group, "rect", { class: "hit", x: left, y: area.top, width: wide, height: area.bottom - area.top });
+    hoverable(group, tip, () => showTip(middle, `${amount(d.perDay)} units`, about));
+    left += wide;
+  });
+  draw(svg, "text", { x: area.left, y: area.bottom + 19 }, data[0].from);
+  draw(svg, "text", { x: area.right, y: area.bottom + 19, "text-anchor": "end" }, data.at(-1).to);
 }
 
 for (const box of document.querySelectorAll("[data-chart]")) {
   const data = JSON.parse(box.dataset.values);
   let measure = "cost", lastWidth = 0;
-  const redraw = () => box.dataset.chart === "month" ? monthChart(box, data) : billsChart(box, data, measure);
+  const charts = { month: monthChart, bills: billsChart, years: yearsChart, daily: dailyChart };
+  const redraw = () => charts[box.dataset.chart](box, data, measure);
   new ResizeObserver(() => {
     if (box.clientWidth !== lastWidth) { lastWidth = box.clientWidth; redraw(); }
   }).observe(box);
-  const buttons = box.closest("figure").querySelectorAll("[data-measure]");
+  const buttons = box.closest("figure")?.querySelectorAll("[data-measure]") ?? [];
   for (const button of buttons) button.addEventListener("click", () => {
     measure = button.dataset.measure;
     for (const b of buttons) b.setAttribute("aria-pressed", b === button);
@@ -116,13 +163,13 @@ for (const box of document.querySelectorAll("[data-chart]")) {
 // Ask Python what some units would cost. Older answers that arrive late are ignored.
 function estimator(show) {
   let latest = 0, timer;
-  return (units) => {
+  return (units, month = "") => {
     const mine = ++latest;
     clearTimeout(timer);
     timer = setTimeout(async () => {
       let total = null;
       try {
-        const reply = await fetch("/api/estimate?units=" + encodeURIComponent(units));
+        const reply = await fetch(`/api/estimate?units=${encodeURIComponent(units)}&month=${encodeURIComponent(month)}`);
         if (reply.ok) total = (await reply.json()).total;
       } catch { /* offline: show nothing */ }
       if (mine === latest) show(total);
@@ -133,7 +180,8 @@ function estimator(show) {
 for (const input of document.querySelectorAll("[data-estimate]")) {
   const output = document.getElementById(input.dataset.estimate), empty = output.textContent;
   const ask = estimator((total) => { output.textContent = total === null ? empty : `Should cost about ${rupee(total)}`; });
-  input.addEventListener("input", () => ask(input.value));
+  const { month } = input.form.elements;
+  for (const field of [input, month]) field.addEventListener("input", () => ask(input.value, month.value));
 }
 
 const savings = document.querySelector("[data-savings]");

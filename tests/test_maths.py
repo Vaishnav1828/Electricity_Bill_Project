@@ -3,7 +3,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from billahead import money
+from billahead import analytics, bescom, money
 from billahead.insights import finished_months, forecast, month_so_far, recent_average, unusual_months
 from billahead.split import split_bill
 from billahead.tariff import SAMPLE, Tariff
@@ -111,3 +111,58 @@ def test_equal_use_pays_equal_and_more_use_pays_more():
     a, b, c = (s["amount"] for s in result["shares"])
     assert abs(a - b) <= D("0.01") and a > c
     assert result["common_units"] == 50
+
+
+@pytest.mark.parametrize("month, units, total", [
+    ("2025-01", 120, "1011.72"),   # 708 + 240 fixed + 63.72 tax
+    ("2025-05", 120, "1091.84"),   # 696 + 290 + 43.20 surcharge + 62.64
+    ("2026-09", 200, "1634.40"),   # 1160 + 300 + 70 + 104.40
+    ("2026-12", 200, "1564.40"),   # and 70 back for fuel
+    ("2027-05", 100, "980.75"),    # 575 + 320 + 34 + 51.75
+])
+def test_bescom_bills(month, units, total):
+    assert bescom.tariff_for(month, D(2)).total(units) == D(total)
+
+
+def test_gruha_jyothi():
+    home = bescom.tariff_for("2026-09", D(2), free_units=D(100))
+    full = bescom.tariff_for("2026-09", D(2))
+    assert home.total(100) == 0
+    assert home.total(150) == D("333.60")  # 50 x (5.80 + 9% + 0.35)
+    assert home.total(201) == full.total(201)
+
+
+def test_true_up_only_in_its_months():
+    assert [bescom.tariff_for(m, D(1), true_up=D(50)).true_up for m in ("2026-04", "2026-05", "2027-04", "2027-05")] \
+        == [0, 50, 50, 0]
+
+
+def test_the_bill_lines_add_up():
+    for tariff in (SAMPLE, bescom.tariff_for("2026-12", D("2.5"), D(90), D("40.10"))):
+        for units in (0, 33.3, 90, 91, 200, 777):
+            bill = tariff.bill(units)
+            assert sum(amount for _, _, amount in bill["rows"]) == bill["total"]
+
+
+def test_analytics_compares_only_matching_months():
+    tariff = bescom.tariff_for("2026-09", D(2))
+    bills = [tariff.bill(u) | {"units": u, "month": m} for m, u in
+             (("2025-08", 100), ("2026-07", 500), ("2026-08", 150))]
+    found = analytics.report([{"name": "a", "bills": bills}], 12)
+    assert found["units"] == 650
+    assert found["change"] == {"percent": 50, "units": 50, "months": 1}
+    assert sum(p["share"] for p in found["parts"]) == pytest.approx(100)
+    assert analytics.report([{"name": "a", "bills": []}], 12) is None
+
+
+def test_a_new_home_does_not_look_like_a_rise_in_use():
+    tariff = bescom.tariff_for("2026-09", D(2))
+    old = [tariff.bill(100) | {"units": 100, "month": m} for m in ("2025-08", "2026-08")]
+    found = analytics.report([{"name": "a", "bills": old}, {"name": "b", "bills": old[1:]}], 12)
+    assert found["change"]["percent"] == 0
+    assert found["chart"][-1]["units"] == 200 and found["chart"][-1]["before"] is None
+
+
+def test_daily_use():
+    found = analytics.daily_use([(date(2026, 12, 1), 10.0), (date(2026, 12, 6), 35.0)], date(2026, 12, 28))
+    assert found == [{"from": "1 Dec", "to": "6 Dec", "days": 5, "perDay": 5}]

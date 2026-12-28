@@ -44,7 +44,7 @@
     <tfoot><tr><th>Whole bill</th><td class="n">{{ bill.units|units }}</td><td class="extra"></td><td class="extra"></td><td class="n">{{ result.total|money(2) }}</td><td></td></tr></tfoot>
   </table></div>
   {% if result.over %}<p class="note bad"><b>▲ The rooms' meters add up to {{ result.counted|units }} units</b>, more than the main meter's {{ bill.units|units }}. The bill is still shared out in full, but check the readings.</p>{% endif %}
-  <p>Everyone pays the same {{ result.price|money(2) }} per unit, the bill's average, so nobody is charged extra for the costliest slab.
+  <p>Everyone pays the same {{ result.price|money(2) }} per unit{% if bill.lines|length > 1 %}, the bill's average, so nobody is charged extra for the costliest slab{% endif %}.
     {% if result.common_units > 0 %}The {{ result.common_units|units }} units no room's meter counted, and the fixed charge, are shared equally.{% else %}The fixed charge is shared equally.{% endif %}</p>
 </section>
 {% endif %}

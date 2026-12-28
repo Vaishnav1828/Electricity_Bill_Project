@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Analytics{% endblock %}
+{% block main %}
+<h1>Your usage</h1>
+<form method="get" class="row filters">
+  <label>Period <select name="months">{% for n, text in [(6, 'Last 6 months'), (12, 'Last 12 months'), (24, 'Last 24 months')] %}<option value="{{ n }}" {% if n == period %}selected{% endif %}>{{ text }}</option>{% endfor %}</select></label>
+  {% if g.homes|length > 1 %}<label>Home <select name="home"><option value="">{{ g.home.name }}</option><option value="all" {% if everywhere %}selected{% endif %}>All my homes</option></select></label>{% endif %}
+  <button class="quiet">Show</button>
+</form>
+{% if report %}
+<p class="muted">Bills from {{ report.first|month }} to {{ report.last|month }}.</p>
+<dl class="facts tiles">
+  <div><dt>Used</dt><dd>{{ report.units|units }} units</dd></div>
+  <div><dt>Cost</dt><dd>{{ report.cost|money }}</dd></div>
+  <div><dt>Average a day</dt><dd>{{ report.per_day|units }} units</dd></div>
+  {% if report.per_unit is not none %}<div><dt>Paid per unit, all charges</dt><dd>{{ report.per_unit|money(2) }}</dd></div>{% endif %}
+</dl>
+{% if report.change %}
+<p>{% if report.change.percent|abs < 1 %}You used about the same as a year earlier
+  {% else %}You used <b>{{ report.change.percent|abs|round|int }}% {{ 'more' if report.change.percent > 0 else 'less' }}</b> than a year earlier, {{ report.change.units|abs|units }} units{% endif %}, comparing the {{ report.change.months }} monthly bill{{ 's' if report.change.months != 1 }} you have for both years.</p>
+{% endif %}
+<figure class="card">
+  <figcaption>Units by month{% if report.change %}, next to a year earlier{% endif %}</figcaption>
+  <div class="chart" data-chart="years" data-values='{{ report.chart|tojson }}'></div>
+  {% if report.change %}<p class="legend"><span><i class="key"></i>This period</span><span><i class="key before"></i>Same month a year earlier</span></p>{% endif %}
+  <p>{{ report.highest.month|month }} was your highest at {{ report.highest.units|units }} units. {{ report.lowest.month|month }} was your lowest at {{ report.lowest.units|units }}.</p>
+</figure>
+<div class="columns">
+  <section class="card">
+    <h2>Where the money goes</h2>
+    <ul class="parts">{% for p in report.parts %}
+      <li><span>{{ p.name }}</span><span>{{ p.amount|money }}, {{ p.share|round|int }}%</span><i style="width:{{ [p.share, 0]|max|round(1) }}%"></i></li>{% endfor %}</ul>
+    {% if report.free > 0 %}<p class="muted">Before {{ report.free|money }} that Gruha Jyothi paid for you.</p>{% endif %}
+  </section>
+  {% if everywhere %}
+  <section class="card">
+    <h2>Units by home</h2>
+    <ul class="parts">{% for h in report.homes %}
+      <li><span>{{ h.name }}</span><span>{{ h.units|units }} units, {{ h.cost|money }}</span><i style="width:{{ (h.units / report.homes[0].units * 100)|round(1) if report.homes[0].units else 0 }}%"></i></li>{% endfor %}</ul>
+  </section>
+  {% else %}
+  <section class="card">
+    <h2>Units a day, from your meter readings</h2>
+    {% if daily %}<div class="chart" data-chart="daily" data-values='{{ daily|tojson }}'></div>
+    {% else %}<p class="muted">Add two <a href="{{ url_for('pages.this_month') }}">meter readings</a> to see how your daily use changes.</p>{% endif %}
+  </section>
+  {% endif %}
+</div>
+<section>
+  <h2>Month by month</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Month</th><th class="n">Units</th><th class="n">Year earlier</th><th class="n">Cost</th></tr></thead>
+    <tbody>{% for t in report.months %}<tr><td>{{ t.month|month(true) }}</td><td class="n">{{ t.units|units }}</td><td class="n">{% if t.before is not none %}{{ t.before|units }}{% else %}<span class="muted">Not known</span>{% endif %}</td><td class="n">{{ t.cost|money }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% else %}
+<p class="lead">Your usage shows here once you <a href="{{ url_for('pages.bills') }}">add a bill</a>.</p>
+{% endif %}
+{% endblock %}

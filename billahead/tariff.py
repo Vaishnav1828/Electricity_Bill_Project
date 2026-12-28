@@ -1,8 +1,8 @@
 """Turns units into rupees, the way an Indian electricity bill does it.
 
 Rates are "telescopic": the first slab's units are charged at the first rate,
-the next slab's units at the next rate, and so on. Then come the fixed charge
-and the electricity duty (a percentage tax).
+the next slab's units at the next rate, and so on. Then come any per-unit
+surcharges, the fixed charge and the electricity duty (a percentage tax).
 """
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -34,6 +34,12 @@ class Tariff:
     slabs: tuple  # ((up to this many units, or None for the last slab, ₹ per unit), ...)
     fixed: Decimal
     duty_percent: Decimal
+    duty_on_fixed: bool = True  # whether the fixed charge is taxed too
+    surcharge: Decimal = Decimal(0)  # ₹ per unit
+    fuel: Decimal = Decimal(0)  # ₹ per unit, can be negative
+    true_up: Decimal = Decimal(0)  # ₹ a month
+    free_units: Decimal = Decimal(0)  # free if you use no more than this
+    free_limit: Decimal = Decimal(0)  # above this nothing is free
 
     def __post_init__(self):
         if not self.slabs or self.slabs[-1][0] is not None:
@@ -56,10 +62,47 @@ class Tariff:
             if limit is not None:
                 start = limit
         energy = sum((line["amount"] for line in lines), Decimal(0))
-        duty = rupees((energy + self.fixed) * self.duty_percent / 100)
-        return {"units": units, "lines": lines, "energy": energy, "fixed": rupees(self.fixed),
-                "duty_percent": self.duty_percent, "duty": duty,
-                "total": rupees(energy + self.fixed + duty)}
+        surcharge, fuel, fixed = rupees(units * self.surcharge), rupees(units * self.fuel), rupees(self.fixed)
+        true_up = rupees(self.true_up)
+        fixed_duty = rupees(self.fixed * self.duty_percent / 100) if self.duty_on_fixed else Decimal(0)
+        duty = rupees((energy + (self.fixed if self.duty_on_fixed else 0)) * self.duty_percent / 100)
+        full = max(Decimal(0), energy + surcharge + fuel + fixed + true_up + duty)
+        total, standing = full, min(full, fixed + true_up + fixed_duty)
+        if self.free_units and units <= self.free_limit:
+            # Up to the free units nothing is payable; past them, only the extra units are.
+            extra = max(Decimal(0), units - self.free_units)
+            total = min(full, rupees(extra * (self.slabs[0][1] * (1 + self.duty_percent / 100)
+                                              + self.surcharge + self.fuel)))
+            standing = Decimal(0)
+        return {"units": units, "lines": lines, "energy": energy, "surcharge": surcharge, "fuel": fuel,
+                "fuel_rate": self.fuel, "fixed": fixed, "true_up": true_up, "duty": duty,
+                "duty_percent": self.duty_percent, "free": full - total,
+                "standing": standing,  # what is payable however many units are used
+                "total": total, "rows": self._rows(units, lines, surcharge, fuel, fixed, true_up, duty, total - full)}
+
+    def _rows(self, units, lines, surcharge, fuel, fixed, true_up, duty, free):
+        """The bill as (charge, how, amount) lines, for the page and the PDF."""
+        rows = []
+        for line in lines:
+            if len(self.slabs) == 1:
+                label = "Units used"
+            elif line["end"]:
+                label = f"Units {line['start'] + 1:f} to {line['end']:f}"
+            else:
+                label = f"Units above {line['start']:f}"
+            rows.append((label, f"{float(line['units']):,.10g} × ₹{line['rate']}", line["amount"]))
+        if surcharge:
+            rows.append(("Pension surcharge", f"{float(units):,.10g} × ₹{self.surcharge}", surcharge))
+        if fuel:
+            sign = "−" if self.fuel < 0 else ""
+            rows.append(("Fuel adjustment", f"{float(units):,.10g} × {sign}₹{abs(self.fuel)}", fuel))
+        rows.append(("Fixed charge", "", fixed))
+        if true_up:
+            rows.append(("2024-25 true-up", "", true_up))
+        rows.append(("Electricity tax", f"{self.duty_percent:f}%", duty))
+        if free:
+            rows.append(("Gruha Jyothi", "", free))
+        return rows
 
     def total(self, units):
         return self.bill(units)["total"]
@@ -79,7 +122,7 @@ class Tariff:
         return Decimal(low) / 10
 
 
-# Made-up rates so the app works at once. They are not any state's real rates.
+# A starting point for typing in your own slabs. Not any state's real rates.
 SAMPLE = Tariff(
     name="Sample rates (not a real state)",
     slabs=((Decimal(100), Decimal("3.50")), (Decimal(200), Decimal("5.00")),
