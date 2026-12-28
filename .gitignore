@@ -8,3 +8,8 @@ __pycache__/
 
 # Keep database and CSV files visible on GitHub
 # (So these are NOT hidden)
+
+# Your own data in the Bill Ahead app
+billahead.db*
+.venv/
+.pytest_cache/

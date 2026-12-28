@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Bills{% endblock %}
+{% block main %}
+<h1>Bills</h1>
+{% if chart %}
+<figure class="card">
+  <div class="figure-head"><figcaption>Cost by month</figcaption>
+    <div class="switch" role="group" aria-label="Show"><button type="button" data-measure="cost" aria-pressed="true">₹</button><button type="button" data-measure="units" aria-pressed="false">Units</button></div></div>
+  <div class="chart" data-chart="bills" data-values='{{ chart|tojson }}'></div>
+  <p class="legend"><span><i class="key"></i>Bill</span><span><i class="key pale"></i>Forecast</span>{% if unusual %}<span>▲ Unusual month</span>{% endif %}</p>
+</figure>
+{% endif %}
+<div class="columns wide-left">
+  <section>
+    {% if bills %}
+    <div class="scroll"><table>
+      <thead><tr><th>Month</th><th class="n">Units</th><th class="n">Should cost</th><th class="n">Printed bill</th></tr></thead>
+      <tbody>{% for b in bills %}
+        <tr><td><a href="{{ url_for('pages.bill', month=b.month) }}">{{ b.month|month(true) }}</a>{% if b.month in unusual %} <span class="tag" title="Unusual month">▲ Unusual</span>{% endif %}</td>
+          <td class="n">{{ b.units|units }}</td><td class="n">{{ b.total|money(2) }}</td>
+          <td class="n">{% if b.printed is not none %}{{ b.printed|money(2) }}{% else %}<span class="muted">Not entered</span>{% endif %}</td></tr>
+      {% endfor %}</tbody></table></div>
+    {% else %}<p class="lead">No bills yet. Add one here, or import a CSV file with <code>month</code> and <code>units</code> columns.</p>{% endif %}
+  </section>
+  <aside>
+    <section class="card">
+      <h2>Add a bill</h2>
+      <form method="post" action="{{ url_for('pages.add_bill') }}" class="stack">
+        <label>Month <input type="month" name="month" value="{{ next_month }}" placeholder="2025-05" required></label>
+        <label>Units used <input name="units" inputmode="decimal" required data-estimate="new-cost"></label>
+        <output id="new-cost" class="muted">The cost shows here as you type.</output>
+        <label>Amount on the printed bill (₹), if you have it <input name="printed" inputmode="decimal"></label>
+        <button>Add bill</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>CSV file</h2>
+      <form method="post" action="{{ url_for('pages.import_bills') }}" enctype="multipart/form-data" class="stack">
+        <label>Import bills <input type="file" name="file" accept=".csv,text/csv" required></label>
+        <small>Months you already have get the units from the file.</small>
+        <button class="quiet">Import</button>
+      </form>
+      {% if bills %}<p><a href="{{ url_for('pages.export_bills') }}">Download all bills</a></p>{% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

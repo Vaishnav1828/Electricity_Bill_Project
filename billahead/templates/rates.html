@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Rates{% endblock %}
+{% block main %}
+<h1>Rates</h1>
+<p class="lead">In use now: {{ current.name }}</p>
+{% if problem %}<p class="flash error" role="alert">{{ problem }}</p>{% endif %}
+<div class="columns wide-left">
+  <div>
+  <section class="card">
+    <h2>Bangalore (BESCOM) home</h2>
+    <p>{{ month|month }} prices: ₹{{ prices.rate }} a unit, ₹{{ prices.per_kw }} for each kW of load, ₹{{ prices.surcharge }} a unit pension surcharge{% if prices.fuel is not none %}, {{ prices.fuel|money(2) }} a unit fuel adjustment{% endif %}, and {{ prices.tax }}% tax on the unit charge. Each bill uses the prices of its own month.</p>
+    {% if prices.fuel is none %}<p class="muted">This month's fuel adjustment isn't in the app yet, so it's left out.</p>{% endif %}
+    <form method="post" action="{{ url_for('pages.save_bescom') }}" class="stack">
+      <label>Sanctioned load (kW) <input name="load_kw" inputmode="decimal" value="{{ bescom_form.load_kw|plain }}" required><small>Printed on your bill. Many flats have 1 to 5 kW.</small></label>
+      <label>Gruha Jyothi free units a month, if you're registered <input name="free_units" inputmode="decimal" value="{{ bescom_form.free_units|plain }}"><small>Your entitled units, printed on your bill. Leave empty if you aren't registered.</small></label>
+      <label>“FY25 True up Charges” on your bill (₹ a month), if any <input name="true_up" inputmode="decimal" value="{{ bescom_form.true_up|plain }}"><small>Added from May 2026 to April 2027. It depends on your 2024-25 use, so copy it from a bill.</small></label>
+      <label class="check"><input type="checkbox" name="old_bills" value="1" {% if options and not options.confirmed %}checked{% endif %}> Also use this for bills I've already added</label>
+      <button>{{ 'Save' if options else 'Use Bangalore prices' }}</button>
+    </form>
+  </section>
+  <details class="card" {% if not options or (problem and form.name) %}open{% endif %}><summary>Use other rates</summary>
+  <form method="post" action="{{ url_for('pages.save_slabs') }}" class="stack">
+    <p>For homes outside Bangalore. Copy these from a recent bill.</p>
+    <label>Name <input name="name" value="{{ form.name }}" required maxlength="40"><small>Such as your electricity company and the year.</small></label>
+    <fieldset><legend>Slabs</legend>
+      <table class="inputs"><thead><tr><th>Up to (units)</th><th>₹ per unit</th><th></th></tr></thead>
+        <tbody id="slabs">{% for limit, rate in form.slabs %}<tr>
+          <td>{% if loop.last %}<input type="hidden" name="limit" value="">All units above{% else %}<input name="limit" inputmode="decimal" value="{{ limit|plain }}" required aria-label="Up to, units">{% endif %}</td>
+          <td><input name="rate" inputmode="decimal" value="{{ rate|plain }}" required aria-label="Rupees per unit"></td>
+          <td>{% if not loop.last %}<button type="button" class="link" data-remove-slab>Remove</button>{% endif %}</td></tr>{% endfor %}</tbody></table>
+      <button type="button" class="quiet" data-add-slab>Add a slab</button>
+    </fieldset>
+    <label>Fixed charge a month (₹) <input name="fixed" inputmode="decimal" value="{{ form.fixed|plain }}" required></label>
+    <label>Electricity tax (%) <input name="duty" inputmode="decimal" value="{{ form.duty|plain }}" required><small>Charged on the units and the fixed charge.</small></label>
+    <label class="check"><input type="checkbox" name="old_bills" value="1"> Also use these rates for bills I've already added</label>
+    <button>Save rates</button>
+  </form></details>
+  </div>
+  <aside class="card"><h2>What a month costs</h2>
+    <table><thead><tr><th class="n">Units</th><th class="n">Bill</th><th class="n">Per unit</th></tr></thead>
+      <tbody>{% for e in examples %}<tr><td class="n">{{ e.units|units }}</td><td class="n">{{ e.total|money }}</td><td class="n">{{ (e.total / e.units)|money(2) }}</td></tr>{% endfor %}</tbody></table>
+    <p class="muted">At {{ month|month }}'s prices, with the settings you saved.</p></aside>
+</div>
+{% endblock %}

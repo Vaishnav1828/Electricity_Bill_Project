@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Savings{% endblock %}
+{% block main %}
+<h1>Savings</h1>
+{% if items %}
+<section class="hero single" data-savings data-base="{{ base }}" data-total="{{ total }}">
+  <p class="lead">Drag the sliders to use an appliance less. The saving uses your rates and starts from {{ source }}: {{ base|units }} units, {{ total|money }}.</p>
+  <p class="big" id="saved" aria-live="polite">₹0</p><p id="saved-note">saved a month</p>
+</section>
+<ul class="appliances">
+  {% for i in items %}
+  <li>
+    <div class="appliance-head"><h2>{{ i.name }}{% if i.quantity > 1 %} × {{ i.quantity }}{% endif %}</h2><span>{{ i.units|units }} units a month</span></div>
+    {% if i.always_on %}<p class="muted">Stays on all day, so there's no slider.</p>{% elif i.hours %}<label>Hours a day: <output>{{ '%g'|format(i.hours) }}</output>
+      <input type="range" min="0" max="{{ i.hours }}" step="any" value="{{ i.hours }}" data-hours="{{ i.hours }}" data-per-hour="{{ i.per_hour }}"></label>{% endif %}
+    <div class="row between"><span class="muted">{% if i.cut_minutes and not i.always_on %}{{ i.cut_minutes if i.cut_minutes < 60 else 'One' }} {{ 'minutes' if i.cut_minutes < 60 else 'hour' }} less a day saves {{ i.saves|money }} a month{% endif %}</span>
+      <form method="post" action="{{ url_for('pages.delete_appliance', appliance_id=i.id) }}"><button class="link" aria-label="Remove {{ i.name }}">Remove</button></form></div>
+  </li>
+  {% endfor %}
+</ul>
+<p>{% if listed > base * 1.1 %}These appliances add up to {{ listed|units }} units, more than the {{ base|units }} you use. Some of the hours or watts are probably too high.
+  {% elif listed < base * 0.9 %}These appliances explain {{ listed|units }} of your {{ base|units }} units. The rest comes from things not on the list.
+  {% else %}These appliances add up to {{ listed|units }} units, close to the {{ base|units }} you use.{% endif %}</p>
+{% else %}
+<p class="lead">List what you run at home to see what each one costs, and what using it less would save.</p>
+{% endif %}
+<section class="card">
+  <h2>Add an appliance</h2>
+  <form method="post" action="{{ url_for('pages.add_appliance') }}" class="grid">
+    <label>Appliance <input name="name" list="presets" required maxlength="40" data-preset autocomplete="off"></label>
+    <label>Watts <input name="watts" inputmode="decimal" required></label>
+    <label>How many <input name="quantity" inputmode="numeric" value="1" required></label>
+    <label>Hours a day <input name="hours" inputmode="decimal" required></label>
+    <button>Add appliance</button>
+  </form>
+  <datalist id="presets">{% for name, watts, hours in presets %}<option value="{{ name }}" data-watts="{{ watts }}" data-hours="{{ hours }}"></option>{% endfor %}</datalist>
+  <p class="muted">Picking a common appliance fills in typical watts and hours. The label on yours is more accurate. Fridges switch on and off, so count about 8 hours.</p>
+</section>
+{% endblock %}

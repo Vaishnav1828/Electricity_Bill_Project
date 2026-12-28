@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · Bill Ahead</title>
+  <link rel="icon" href="{{ url_for('static', filename='icon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+{% macro nav(endpoint, label, match) %}<a href="{{ url_for(endpoint) }}" {% if request.endpoint in match %}aria-current="page"{% endif %}>{{ label }}</a>{% endmacro %}
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="{{ url_for('pages.this_month') }}"><img src="{{ url_for('static', filename='icon.svg') }}" alt="" width="28" height="28">Bill Ahead</a>
+    {% if g.user %}
+    <nav aria-label="Main">
+      {{ nav('pages.this_month', 'This month', ['pages.this_month']) }}
+      {{ nav('pages.bills', 'Bills', ['pages.bills', 'pages.bill']) }}
+      {{ nav('pages.usage', 'Analytics', ['pages.usage']) }}
+      {{ nav('pages.split', 'Split', ['pages.split']) }}
+      {{ nav('pages.savings', 'Savings', ['pages.savings']) }}
+      {{ nav('pages.rates', 'Rates', ['pages.rates']) }}
+    </nav>
+    <a class="home" href="{{ url_for('accounts.homes') }}" title="Homes and account">{{ g.home.name }}</a>
+    {% endif %}
+  </div>
+</header>
+{% if demo %}<p class="demo">You are looking at made-up data. Run <code>python app.py</code> without <code>--demo</code> to use your own.</p>{% endif %}
+<main class="wrap">
+  {% for kind, text in get_flashed_messages(with_categories=true) %}
+  <p class="flash {{ kind }}" role="{{ 'alert' if kind == 'error' else 'status' }}">{{ text }}</p>
+  {% endfor %}
+  {% block main %}{% endblock %}
+</main>
+</body>
+</html>

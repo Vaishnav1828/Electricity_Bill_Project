@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Split a bill{% endblock %}
+{% block main %}
+<h1>Split a bill</h1>
+<p class="lead">For tenants, floors or roommates who share one main meter but have small meters of their own.</p>
+{% if not bill %}
+<p><a href="{{ url_for('pages.bills') }}">Add a bill</a> first, then come back to split it.</p>
+{% else %}
+<form method="get" class="row" data-go-to-month>
+  <label>Bill <select name="month">{% for b in bills %}<option value="{{ url_for('pages.split', month=b.month) }}" {% if b.month == bill.month %}selected{% endif %}>{{ b.month|month }}, {{ (b.printed if b.printed is not none else b.total)|money(2) }}</option>{% endfor %}</select></label>
+</form>
+<div class="columns wide-left">
+  <section class="card">
+    <h2>Small meter readings</h2>
+    {% if rooms %}
+    <form method="post" action="{{ url_for('pages.save_split', month=bill.month) }}" class="stack">
+      <div class="scroll"><table class="inputs">
+        <thead><tr><th>Room</th><th>Start of {{ bill.month|month(true) }}</th><th>End of {{ bill.month|month(true) }}</th></tr></thead>
+        <tbody>{% for r in rooms %}<tr><th scope="row">{{ r.name }}</th>
+          <td><input name="start_{{ r.id }}" inputmode="decimal" required aria-label="{{ r.name }}, start" value="{{ '%.10g'|format(r.start) if r.start is not none }}"></td>
+          <td><input name="finish_{{ r.id }}" inputmode="decimal" required aria-label="{{ r.name }}, end" value="{{ '%.10g'|format(r.finish) if r.finish is not none }}"></td></tr>{% endfor %}</tbody>
+      </table></div>
+      <button>Split {{ (bill.printed if bill.printed is not none else bill.total)|money(2) }}</button>
+    </form>
+    {% else %}<p>Add the rooms or tenants who share this bill.</p>{% endif %}
+  </section>
+  <aside class="card">
+    <h2>Rooms</h2>
+    {% if rooms %}<ul class="plain">{% for r in rooms %}<li>{{ r.name }}
+      <form method="post" action="{{ url_for('pages.remove_room', room_id=r.id) }}"><input type="hidden" name="month" value="{{ bill.month }}"><button class="link" aria-label="Remove {{ r.name }}">Remove</button></form></li>{% endfor %}</ul>{% endif %}
+    <form method="post" action="{{ url_for('pages.add_room') }}" class="stack">
+      <input type="hidden" name="month" value="{{ bill.month }}">
+      <label>Name <input name="name" placeholder="First floor" required maxlength="40"></label><button class="quiet">Add room</button>
+    </form>
+  </aside>
+</div>
+{% if result %}
+<section id="shares">
+  <h2>Who pays what for {{ bill.month|month }}</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Room</th><th class="n">Units</th><th class="n extra">Own units</th><th class="n extra">Shared part</th><th class="n">Pays</th><th></th></tr></thead>
+    <tbody>{% for s in result.shares %}<tr><th scope="row">{{ s.name }}</th><td class="n">{{ s.units|units }}</td><td class="n extra">{{ s.own|money(2) }}</td><td class="n extra">{{ s.common|money(2) }}</td><td class="n"><b>{{ s.amount|money(2) }}</b></td>
+      <td class="n share"><button type="button" class="link" data-copy="{{ s.text }}">Copy</button> <a href="{{ s.whatsapp }}" target="_blank" rel="noopener">WhatsApp</a></td></tr>{% endfor %}</tbody>
+    <tfoot><tr><th>Whole bill</th><td class="n">{{ bill.units|units }}</td><td class="extra"></td><td class="extra"></td><td class="n">{{ result.total|money(2) }}</td><td></td></tr></tfoot>
+  </table></div>
+  {% if result.over %}<p class="note bad"><b>▲ The rooms' meters add up to {{ result.counted|units }} units</b>, more than the main meter's {{ bill.units|units }}. The bill is still shared out in full, but check the readings.</p>{% endif %}
+  <p>Everyone pays the same {{ result.price|money(2) }} per unit{% if bill.lines|length > 1 %}, the bill's average, so nobody is charged extra for the costliest slab{% endif %}.
+    {% if result.common_units > 0 %}The {{ result.common_units|units }} units no room's meter counted, and the fixed charge, are shared equally.{% else %}The fixed charge is shared equally.{% endif %}</p>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}
