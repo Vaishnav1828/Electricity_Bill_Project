@@ -1,18 +1,19 @@
 {% extends "base.html" %}
 {% set new = mode == 'signup' %}
-{% block title %}{{ 'Create account' if new else 'Log in' }}{% endblock %}
+{% block title %}{{ 'Sign up' if new else 'Log in' }}{% endblock %}
 {% block main %}
 <section class="account">
   <h1>{{ 'Know your electricity bill before it arrives' if new else 'Log in' }}</h1>
   {% if new %}<p>Read your meter now and then. Bill Ahead tells you where the month's bill is heading, checks the bill you get, and splits it fairly.</p>{% endif %}
+  {% if sample %}<p class="flash">To look around, press Log in. The demo's username is <b>{{ sample.USERNAME }}</b> and its password is <b>{{ sample.PASSWORD }}</b>.</p>{% endif %}
   {% if problem %}<p class="flash error" role="alert">{{ problem }}</p>{% endif %}
   <form method="post" class="stack">
-    <label>Username <input name="username" value="{{ username }}" autocomplete="username" required maxlength="30"></label>
-    <label>Password <input name="password" type="password" autocomplete="{{ 'new-password' if new else 'current-password' }}" required {% if new %}minlength="8"{% endif %}>
+    <label>Username <input name="username" value="{{ username or (sample.USERNAME if sample) }}" autocomplete="username" required maxlength="30"></label>
+    <label>Password <input name="password" type="password" {% if sample %}value="{{ sample.PASSWORD }}"{% endif %} autocomplete="{{ 'new-password' if new else 'current-password' }}" required {% if new %}minlength="8"{% endif %}>
       {% if new %}<small>At least 8 characters. It can't be recovered, so keep it safe.</small>{% endif %}</label>
-    <button>{{ 'Create account' if new else 'Log in' }}</button>
+    <button>{{ 'Sign up' if new else 'Log in' }}</button>
   </form>
   {% if new %}<p>Already have an account? <a href="{{ url_for('accounts.login') }}">Log in</a></p>
-  {% else %}<p>New here? <a href="{{ url_for('accounts.signup') }}">Create an account</a></p>{% endif %}
+  {% else %}<p>New here? <a href="{{ url_for('accounts.signup') }}">Sign up</a></p>{% endif %}
 </section>
 {% endblock %}

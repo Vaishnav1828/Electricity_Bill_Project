@@ -34,6 +34,8 @@ nav { display: flex; gap: 4px; flex: 1; }
 nav a { padding: 18px 10px 15px; color: var(--soft); text-decoration: none; border-bottom: 3px solid transparent; white-space: nowrap; }
 nav a:hover { color: var(--ink); }
 nav a[aria-current] { color: var(--ink); font-weight: 600; border-color: var(--meter-red); }
+.who { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+.small { min-height: 36px; padding: 5px 14px; font-size: .92rem; }
 .home { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .demo { max-width: none; margin: 0; padding: 8px 20px; text-align: center; background: var(--blue-pale); font-size: .9rem; }
 .flash, .note { padding: 12px 16px; border-radius: 8px; background: var(--good-bg); max-width: none; }

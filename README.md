@@ -19,15 +19,21 @@ Everything is free, and your data stays in one file on your computer.
 
 ## Run it
 
-You need Python 3.10 or newer.
+**On Windows:** [download the project](https://github.com/Vaishnav1828/Electricity_Bill_Project/archive/refs/heads/main.zip), right-click the file and choose **Extract All**, then double-click one of these in the new folder:
+
+- **`start.bat`** opens the app with your own data. Sign up on the first page.
+- **`start-demo.bat`** opens it with made-up data, to look around.
+
+The first start takes a minute or two and needs [Python](https://www.python.org/downloads/) 3.10 or newer (tick **Add python.exe to PATH** when installing). If Windows shows a blue warning, choose **More info**, then **Run anyway**. Keep the black window open while you use the app.
+
+**On Mac or Linux:**
 
 ```bash
 pip install -r requirements.txt
-python app.py --demo     # try it with made-up data
-python app.py            # use your own
+python app.py            # or: python app.py --demo
 ```
 
-Then open <http://127.0.0.1:5050>. The first account you create starts with the bills in `data/cleaned_electricity.csv`.
+The first account you create starts with the bills in `data/cleaned_electricity.csv`.
 
 > **Check your load first.** The app starts with Bangalore (BESCOM) home prices and a 2 kW sanctioned load. Open **Rates** and enter the load printed on your bill, and your Gruha Jyothi units if you're registered.
 
@@ -78,6 +84,7 @@ It doesn't include late fees, arrears or solar credits, so a printed bill with t
 
 | File | What's in it |
 |---|---|
+| `start.bat`, `start-demo.bat` | Double-click to start on Windows |
 | `app.py` | Starts the app |
 | `billahead/tariff.py` | Units to rupees |
 | `billahead/bescom.py` | Bangalore prices |
