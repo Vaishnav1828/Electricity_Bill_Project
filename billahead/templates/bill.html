@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ bill.month|month }}{% endblock %}
+{% block main %}
+<p><a href="{{ url_for('pages.bills') }}">All bills</a></p>
+<h1>{{ bill.month|month }}</h1>
+<div class="columns wide-left">
+  <section>
+    <p class="big">{{ bill.total|money(2) }}</p>
+    <p>for {{ bill.units|units }} units{% if last_year %}. The same month last year was {{ last_year|units }} units{% endif %}.</p>
+    <div class="scroll"><table>
+      <thead><tr><th>Charge</th><th class="n">How</th><th class="n">Amount</th></tr></thead>
+      <tbody>
+      {% for line in bill.lines %}
+        <tr><td>{% if line.end %}Units {{ (line.start + 1)|units }} to {{ line.end|units }}{% else %}Units above {{ line.start|units }}{% endif %}</td>
+          <td class="n">{{ line.units|units }} × ₹{{ line.rate }}</td><td class="n">{{ line.amount|money(2) }}</td></tr>
+      {% endfor %}
+        <tr><td>Fixed charge</td><td></td><td class="n">{{ bill.fixed|money(2) }}</td></tr>
+        <tr><td>Electricity duty</td><td class="n">{{ bill.duty_percent|units }}%</td><td class="n">{{ bill.duty|money(2) }}</td></tr>
+      </tbody>
+      <tfoot><tr><th>Total</th><td></td><td class="n">{{ bill.total|money(2) }}</td></tr></tfoot>
+    </table></div>
+    <p class="muted">Rates used: {{ bill.tariff_name }}</p>
+
+    {% if bill.printed is not none %}
+      {% if bill.difference|abs < 5 %}<p class="note good"><b>✓ The printed bill is right.</b> {{ bill.printed|money(2) }} matches these units and rates.</p>
+      {% else %}<div class="note bad"><p><b>▲ The printed bill is {{ bill.difference|abs|money(2) }} {{ 'more' if bill.difference > 0 else 'less' }}</b> than these units should cost.</p>
+        <p>Check these on the bill: the units match your meter, the <a href="{{ url_for('pages.rates') }}">rates</a> here match the ones printed, and there are no arrears, late fees or extra charges.</p></div>{% endif %}
+    {% endif %}
+    {% if odd %}
+    <div class="note"><p><b>{{ 'Higher' if odd.gap > 0 else 'Lower' }} than expected.</b> {{ 'Last year and your recent bills' if odd.compared_to == 'last_year' else 'Your bills just before it' }} pointed to about {{ odd.expected|units }} units. The difference {{ 'added' if odd.gap > 0 else 'saved' }} about {{ odd.cost_gap|abs|money }}.</p>
+      {% if odd.gap > 0 %}<p>Common causes are a heater or AC running longer, guests, a failing fridge or pump, or a wrong meter reading.</p>{% endif %}</div>
+    {% endif %}
+    <p class="row"><a class="button" href="{{ url_for('pages.download_pdf', month=bill.month) }}">Download PDF</a>
+      <a class="button quiet" href="{{ url_for('pages.split', month=bill.month) }}">Split this bill</a></p>
+  </section>
+  <aside>
+    <section class="card">
+      <h2>Change this bill</h2>
+      <form method="post" class="stack">
+        <label>Units used <input name="units" inputmode="decimal" value="{{ '%g'|format(bill.units) }}" required></label>
+        <label>Amount on the printed bill (₹) <input name="printed" inputmode="decimal" value="{{ bill.printed|plain if bill.printed is not none }}"><small>Enter it to check the bill for mistakes.</small></label>
+        <button>Save changes</button>
+      </form>
+      <details class="confirm"><summary>Delete this bill</summary>
+        <form method="post" action="{{ url_for('pages.delete_bill', month=bill.month) }}"><p>This can't be undone.</p><button class="danger">Delete {{ bill.month|month }}</button></form></details>
+    </section>
+  </aside>
+</div>
+{% endblock %}

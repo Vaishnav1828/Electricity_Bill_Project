@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}This month{% endblock %}
+{% block main %}
+{% if now %}
+<section class="hero">
+  <div>
+    <h1>{{ now.month|month }} is heading for</h1>
+    <p class="big">{{ now.cost_expected|money }}</p>
+    {% if plan %}
+      {% if plan.over > 0 %}
+      <p class="verdict bad">That's <b>▲ {{ plan.over|money }} over</b> your {{ budget|money }} budget.</p>
+      {% if now.days_left %}
+        {% if plan.units_left > 0 %}<p>To stay inside it, use at most <b>{{ plan.per_day|units }} units a day</b> for the {{ now.days_left }} days left. You're averaging {{ now.per_day|units }}.</p>
+        {% else %}<p>This month's units have already used up the budget.</p>{% endif %}
+      {% endif %}
+      {% else %}
+      <p class="verdict good"><b>✓ Inside</b> your {{ budget|money }} budget, with {{ (-plan.over)|money }} to spare.</p>
+      {% if now.days_left %}<p>You can use up to {{ plan.per_day|units }} units a day for the {{ now.days_left }} days left. You're averaging {{ now.per_day|units }}.</p>{% endif %}
+      {% endif %}
+    {% endif %}
+    <dl class="facts">
+      <div><dt>Used so far</dt><dd>{{ now.used|units }} units</dd></div>
+      <div><dt>Bill so far</dt><dd>{{ now.cost_so_far|money }}</dd></div>
+      <div><dt>Month will end near</dt><dd>{{ now.expected|units }} units</dd></div>
+    </dl>
+    <p class="muted">Up to your reading on {{ now.last_day|day }}.{% if now.start_is_estimate %} The meter's number on the 1st is estimated from your other readings.{% endif %}</p>
+  </div>
+  <figure>
+    <figcaption>Bill building up through the month</figcaption>
+    <div class="chart" data-chart="month" data-values='{{ chart|tojson }}'></div>
+  </figure>
+</section>
+{% elif guess %}
+<section class="hero single">
+  <div>
+    <h1>{{ guess.month|month }} will probably cost about</h1>
+    <p class="big">{{ guess.cost|money }}</p>
+    <p>That's {{ guess.units|units }} units,
+      {% if guess.method == 'last_year' %}based on the same month last year and how this year compares.
+      {% else %}based on your last {{ guess.bills_used }} bill{{ 's' if guess.bills_used != 1 }}, with newer ones counting more.{% endif %}
+      {% if guess.typical_error is not none %}Tested on {{ guess.tested }} of your past bills, this method was off by {{ guess.typical_error|units }} units on average.{% endif %}</p>
+    {% if guess.month < today.strftime('%Y-%m') %}<p>Your latest bill here is {{ bills[-1].month|month }}. <a href="{{ url_for('pages.bills') }}">Add newer bills</a> for an up-to-date forecast.</p>{% endif %}
+    <p>Add two meter readings a few days apart to see where {{ today.strftime('%B') }} is heading.</p>
+  </div>
+</section>
+{% else %}
+<h1>Let's see where your bill is heading</h1>
+<p class="lead">Write down the number on your meter today, then again in a few days. That's enough to predict this month's bill.</p>
+{% endif %}
+
+{% if is_sample and (now or guess) %}<p class="note bad"><b>▲ These amounts use sample rates, not your state's.</b> <a href="{{ url_for('pages.rates') }}">Enter the rates from your bill</a> to make them right.</p>{% endif %}
+
+<div class="columns">
+  <section class="card">
+    <h2>Read your meter</h2>
+    <form method="post" action="{{ url_for('pages.add_reading') }}" class="stack">
+      <label>Number on the meter now
+        <input class="meter" name="number" inputmode="decimal" required autocomplete="off" placeholder="{{ '%.1f'|format(readings[-1][1]) if readings else '08412.6' }}"></label>
+      <label>Date <input type="date" name="day" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}" required></label>
+      <button>Save reading</button>
+    </form>
+    {% if readings %}
+    <details><summary>{{ readings|length }} reading{{ 's' if readings|length != 1 }} saved</summary>
+      <table><thead><tr><th>Date</th><th class="n">Meter</th><th></th></tr></thead><tbody>
+      {% for day, number in readings|reverse %}
+        <tr><td>{{ day|day }} {{ day.year }}</td><td class="n">{{ number|units }}</td>
+          <td class="n"><form method="post" action="{{ url_for('pages.delete_reading', day=day.isoformat()) }}"><button class="link" aria-label="Delete the reading from {{ day|day }}">Delete</button></form></td></tr>
+      {% endfor %}</tbody></table></details>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Monthly budget</h2>
+    <form method="post" action="{{ url_for('pages.set_budget') }}" class="stack">
+      <label>Keep my bill under (₹) <input name="budget" inputmode="decimal" value="{{ budget|plain if budget is not none }}" placeholder="1500"></label>
+      <button class="quiet">Save budget</button>
+    </form>
+    <p class="muted">You'll see how many units a day keep you inside it.</p>
+  </section>
+</div>
+
+{% if finished or wrong or unusual %}
+<section>
+  <h2>Worth a look</h2>
+  <ul class="notes">
+    {% for m in finished %}
+    <li><p>Your readings cover all of <b>{{ m.month|month }}</b>: {{ m.units|units }} units.</p>
+      <form method="post" action="{{ url_for('pages.finish_month', month=m.month) }}"><button class="quiet">Save as a bill</button></form></li>
+    {% endfor %}
+    {% for b in wrong %}
+    <li><p><b>{{ b.month|month }}</b>'s printed bill is {{ b.difference|abs|money }} {{ 'more' if b.difference > 0 else 'less' }} than its units should cost.</p>
+      <a href="{{ url_for('pages.bill', month=b.month) }}">Check it</a></li>
+    {% endfor %}
+    {% for u in unusual %}
+    <li><p><b>{{ u.month|month }}</b> used {{ u.gap|abs|units }} units {{ 'more' if u.gap > 0 else 'less' }} than expected, which {{ 'added' if u.gap > 0 else 'saved' }} about {{ u.cost_gap|abs|money }}.</p>
+      <a href="{{ url_for('pages.bill', month=u.month) }}">See why</a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if not bills %}<p>Have old bills? <a href="{{ url_for('pages.bills') }}">Add them</a> to get a forecast and spot unusual months.</p>{% endif %}
+{% endblock %}
