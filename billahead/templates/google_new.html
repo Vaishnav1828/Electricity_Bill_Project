@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Finish signing in{% endblock %}
+{% block main %}
+<section class="account">
+  <h1>Have you used Bill Ahead before?</h1>
+  <p>You're signing in as <b>{{ email }}</b> for the first time.</p>
+  <form method="post"><button>I'm new, make my account</button></form>
+  <p><a class="button quiet" href="{{ url_for('accounts.login', connect=1) }}">I already have a username</a></p>
+  <p class="muted">Choose this to keep the bills in the account you already have.</p>
+</section>
+{% endblock %}

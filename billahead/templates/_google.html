@@ -1,0 +1,5 @@
+{% if google_client %}
+<div class="google" data-google-client="{{ google_client }}" data-nonce="{{ google_nonce() }}" data-text="{{ text }}"></div>
+<form method="post" action="{{ url_for('accounts.google') }}" id="google-form" hidden><input type="hidden" name="credential"></form>
+<script src="https://accounts.google.com/gsi/client" async></script>
+{% endif %}

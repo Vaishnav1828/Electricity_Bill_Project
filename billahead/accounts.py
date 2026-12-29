@@ -4,7 +4,7 @@ import re
 from flask import Blueprint, abort, current_app, flash, g, redirect, render_template, request, session, url_for
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import LoginLimiter, demo
+from . import LoginLimiter, demo, google_login
 
 bp = Blueprint("accounts", __name__)
 limiter = LoginLimiter()
@@ -25,10 +25,25 @@ def clean_name(text, label):
     return name
 
 
+def sign_in(user_id):
+    session.clear()
+    session["user_id"] = user_id
+    return redirect(url_for("pages.this_month"))
+
+
+def wrong_address_for_google():
+    """Google's button works on http://localhost but not on http://127.0.0.1, which is the same place."""
+    if request.method == "GET" and current_app.config["GOOGLE_CLIENT"] and request.host.startswith("127.0.0.1"):
+        return redirect(request.url.replace("127.0.0.1", "localhost", 1))
+    return None
+
+
 @bp.route("/signup", methods=["GET", "POST"])
 def signup():
     if g.user:
         return redirect(url_for("pages.this_month"))
+    if elsewhere := wrong_address_for_google():
+        return elsewhere
     username, problem = request.form.get("username", "").strip(), None
     if request.method == "POST":
         password = request.form.get("password", "")
@@ -41,9 +56,7 @@ def signup():
             except ValueError as error:
                 problem = str(error)
             else:
-                session.clear()
-                session["user_id"] = user_id
-                return redirect(url_for("pages.this_month"))
+                return sign_in(user_id)
     return render_template("account.html", mode="signup", username=username, problem=problem)
 
 
@@ -51,7 +64,10 @@ def signup():
 def login():
     if g.user:
         return redirect(url_for("pages.this_month"))
+    if elsewhere := wrong_address_for_google():
+        return elsewhere
     username, problem = request.form.get("username", "").strip()[:30], None
+    connect = session.get("google") if request.values.get("connect") else None
     sample = demo if current_app.config["DEMO"] else None
     if request.method == "POST":
         key = username.lower()
@@ -60,13 +76,45 @@ def login():
             problem = "Too many wrong tries. Wait five minutes, then try again."
         elif check_password_hash(user["password_hash"] if user else NOBODY,
                                  request.form.get("password", "")) and user:
-            session.clear()
-            session["user_id"] = user["id"]
-            return redirect(url_for("pages.this_month"))
+            if connect:
+                g.store.connect_google(user["id"], connect)
+                flash(f"{connect['email']} is connected. You can use Google to log in from now on.")
+            return sign_in(user["id"])
         else:
             limiter.failed(key)
             problem = "That username and password don't match."
-    return render_template("account.html", mode="login", username=username, problem=problem, sample=sample)
+    return render_template("account.html", mode="login", username=username, problem=problem, sample=sample,
+                           connect=connect)
+
+
+@bp.post("/google")
+def google():
+    """Google's button posts its answer here, to log in, sign up, or connect Google to the open account."""
+    client = current_app.config["GOOGLE_CLIENT"]
+    if not client:
+        abort(404)
+    who = google_login.read_token(request.form.get("credential", ""), session.pop("google_nonce", None), client)
+    if g.user:
+        g.store.connect_google(g.user["id"], who)
+        flash(f"{who['email']} is connected. You can use Google to log in from now on.")
+        return redirect(url_for("accounts.homes"))
+    known = g.store.user_with_google(who["sub"])
+    if known:
+        return sign_in(known["id"])
+    if not g.store.has_users():
+        return sign_in(g.store.add_google_user(who, current_app.config["FIRST_BILLS"]))
+    session["google"] = who
+    return redirect(url_for("accounts.google_new"))
+
+
+@bp.route("/google/new", methods=["GET", "POST"])
+def google_new():
+    who = session.get("google")
+    if g.user or not who:
+        return redirect(url_for("accounts.login"))
+    if request.method == "POST":
+        return sign_in(g.store.add_google_user(who))
+    return render_template("google_new.html", email=who["email"])
 
 
 @bp.post("/logout")

@@ -41,7 +41,8 @@ CREATE TABLE IF NOT EXISTS room_readings (
 
 
 # Columns added after the first version. Older database files get them on the next start.
-NEW_COLUMNS = (("tariffs", "bescom TEXT"), ("bills", "fuel TEXT"))
+NEW_COLUMNS = (("tariffs", "bescom TEXT"), ("bills", "fuel TEXT"),
+               ("users", "google_sub TEXT"), ("users", "email TEXT"))
 
 
 class Plan:
@@ -81,6 +82,7 @@ class Store:
             if column.split()[0] not in have:
                 self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
         with self.db:
+            self.db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_account_per_google ON users (google_sub)")
             self.db.execute("INSERT OR IGNORE INTO app VALUES ('secret_key', ?)", (secrets.token_hex(32),))
         return self.db.execute("SELECT value FROM app WHERE key = 'secret_key'").fetchone()[0]
 
@@ -99,6 +101,23 @@ class Store:
         except sqlite3.IntegrityError:
             raise ValueError("That username is taken. Try another one.") from None
         return user_id
+
+    def add_google_user(self, google, first_bills=None):
+        """An account without a password. Sign-up never allows a colon, so these usernames can't clash."""
+        user_id = self.add_user(f"google:{google['sub']}", "!", first_bills)
+        self.connect_google(user_id, google)
+        return user_id
+
+    def user_with_google(self, sub):
+        return self.db.execute("SELECT * FROM users WHERE google_sub = ?", (sub,)).fetchone()
+
+    def connect_google(self, user_id, google):
+        try:
+            with self.db:
+                self.db.execute("UPDATE users SET google_sub = ?, email = ? WHERE id = ?",
+                                (google["sub"], google["email"], user_id))
+        except sqlite3.IntegrityError:
+            raise ValueError(f"{google['email']} already belongs to another account here.") from None
 
     def has_users(self):
         return self.db.execute("SELECT 1 FROM users").fetchone() is not None
