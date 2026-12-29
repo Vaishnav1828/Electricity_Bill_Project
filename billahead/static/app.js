@@ -245,3 +245,22 @@ for (const button of document.querySelectorAll("[data-copy]")) button.addEventLi
   }
   setTimeout(() => { button.textContent = "Copy"; }, 2000);
 });
+
+// Google's own button. Its answer goes to Python, which checks it.
+const googleBox = document.querySelector("[data-google-client]");
+if (googleBox) {
+  const showButton = () => {
+    google.accounts.id.initialize({
+      client_id: googleBox.dataset.googleClient,
+      nonce: googleBox.dataset.nonce,
+      callback: ({ credential }) => {
+        const form = document.getElementById("google-form");
+        form.elements.credential.value = credential;
+        form.submit();
+      },
+    });
+    google.accounts.id.renderButton(googleBox, { theme: "outline", size: "large", text: googleBox.dataset.text, width: 280 });
+  };
+  if (window.google?.accounts?.id) showButton();
+  else window.onGoogleLibraryLoad = showButton;
+}

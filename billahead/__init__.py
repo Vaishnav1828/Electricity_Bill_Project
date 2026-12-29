@@ -1,4 +1,5 @@
 """Bill Ahead: know your electricity bill before it arrives, check it, and split it fairly."""
+import secrets
 import time
 from datetime import date
 from decimal import Decimal
@@ -6,6 +7,7 @@ from urllib.parse import urlsplit
 
 from flask import Flask, flash, g, redirect, render_template, request, session, url_for
 
+from . import google_login
 from .months import month_name
 from .store import Store
 
@@ -30,12 +32,16 @@ def plain(value):
     return f"{value:f}" if isinstance(value, Decimal) else value
 
 
-def create_app(database, first_bills=None, demo=False, online=False, today=date.today):
+def create_app(database, first_bills=None, demo=False, online=False, today=date.today,
+               google_client=None):
     app = Flask(__name__)
+    if google_client is None:
+        google_client = "" if demo else google_login.client_id()
     store = Store(database)
     app.secret_key = store.set_up()
     store.close()
     app.config.update(DATABASE=database, FIRST_BILLS=first_bills, DEMO=demo, TODAY=today,
+                      GOOGLE_CLIENT=google_client,
                       SESSION_COOKIE_SAMESITE="Lax", SESSION_COOKIE_SECURE=online,
                       MAX_CONTENT_LENGTH=1_000_000)
     if demo:  # a separate cookie, so trying the demo doesn't sign you out of your own copy
@@ -76,7 +82,18 @@ def create_app(database, first_bills=None, demo=False, online=False, today=date.
 
     @app.context_processor
     def page_basics():
-        return {"demo": demo, "today": app.config["TODAY"]()}
+        name = None
+        if g.get("user"):
+            name = g.user["email"] if g.user["username"].startswith("google:") else g.user["username"]
+        return {"demo": demo, "today": app.config["TODAY"](), "account_name": name,
+                "google_client": app.config["GOOGLE_CLIENT"], "google_nonce": google_nonce}
+
+    @app.after_request
+    def referrer_rule(response):
+        # Google's button needs the page's address, also from http://localhost.
+        response.headers["Referrer-Policy"] = ("strict-origin-when-cross-origin" if request.is_secure or online
+                                               else "no-referrer-when-downgrade")
+        return response
 
     @app.errorhandler(ValueError)
     def bad_input(problem):
@@ -100,6 +117,10 @@ def create_app(database, first_bills=None, demo=False, online=False, today=date.
     app.register_blueprint(accounts.bp)
     app.register_blueprint(pages.bp)
     return app
+
+
+def google_nonce():
+    return session.setdefault("google_nonce", secrets.token_urlsafe(24))
 
 
 def back_url():

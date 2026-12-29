@@ -24,7 +24,7 @@
     </nav>
     <div class="who">
       <a class="home" href="{{ url_for('accounts.homes') }}" title="Homes and account">{{ g.home.name }}</a>
-      <form method="post" action="{{ url_for('accounts.logout') }}"><button class="quiet small" title="Logged in as {{ g.user.username }}">Log out</button></form>
+      <form method="post" action="{{ url_for('accounts.logout') }}"><button class="quiet small" title="Logged in as {{ account_name }}">Log out</button></form>
     </div>
     {% else %}
     <div class="who">

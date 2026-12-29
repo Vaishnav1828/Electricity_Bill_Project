@@ -7,7 +7,11 @@
   {% if new %}<p>Read your meter now and then. Bill Ahead tells you where the month's bill is heading, checks the bill you get, and splits it fairly.</p>{% endif %}
   {% if sample %}<p class="flash">To look around, press Log in. The demo's username is <b>{{ sample.USERNAME }}</b> and its password is <b>{{ sample.PASSWORD }}</b>.</p>{% endif %}
   {% if problem %}<p class="flash error" role="alert">{{ problem }}</p>{% endif %}
+  {% if connect %}<p class="flash">Log in with your username once to connect <b>{{ connect.email }}</b> to it.</p>
+  {% elif google_client %}{% with text = 'signup_with' if new else 'signin_with' %}{% include "_google.html" %}{% endwith %}
+  <p class="or">or use a username</p>{% endif %}
   <form method="post" class="stack">
+    {% if connect %}<input type="hidden" name="connect" value="1">{% endif %}
     <label>Username <input name="username" value="{{ username or (sample.USERNAME if sample) }}" autocomplete="username" required maxlength="30"></label>
     <label>Password <input name="password" type="password" {% if sample %}value="{{ sample.PASSWORD }}"{% endif %} autocomplete="{{ 'new-password' if new else 'current-password' }}" required {% if new %}minlength="8"{% endif %}>
       {% if new %}<small>At least 8 characters. It can't be recovered, so keep it safe.</small>{% endif %}</label>

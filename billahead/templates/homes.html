@@ -32,11 +32,17 @@
 </section>
 <section class="card">
   <h2>Your account</h2>
-  <p>Logged in as <b>{{ g.user.username }}</b>.</p>
+  <p>Logged in as <b>{{ account_name }}</b>.</p>
+  {% if google_client %}
+  {% if g.user.google_sub %}<p>Google log-in is on for <b>{{ g.user.email }}</b>.</p>
+  {% else %}<p>Connect Google to log in without typing your password.</p>{% with text = 'continue_with' %}{% include "_google.html" %}{% endwith %}{% endif %}
+  {% endif %}
+  {% if g.user.password_hash != '!' %}
   <form method="post" action="{{ url_for('accounts.change_password') }}" class="row">
     <label class="grow">Current password <input name="current" type="password" autocomplete="current-password" required></label>
     <label class="grow">New password <input name="new" type="password" autocomplete="new-password" minlength="8" required></label>
     <button>Change password</button>
   </form>
+  {% endif %}
 </section>
 {% endblock %}

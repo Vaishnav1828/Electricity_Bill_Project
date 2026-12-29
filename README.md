@@ -53,6 +53,18 @@ To update it later, run `bash Electricity_Bill_Project/deploy/pythonanywhere.sh`
 
 Anyone with the link can create an account, and each person sees only their own homes.
 
+## Sign in with Google
+
+The Google button shows once the app has a Google client ID. It's free, needs no bank card, and takes about five minutes:
+
+1. Open [Google Cloud's Clients page](https://console.cloud.google.com/auth/clients), log in with your Gmail, and create a project called `Bill Ahead`.
+2. If Google asks you to set up the app first, enter the name `Bill Ahead` and your email, and choose **External**.
+3. Choose **Create client**, then **Web application**.
+4. Under **Authorized JavaScript origins**, add `http://localhost`, `http://localhost:5050`, and your online address if you have one, such as `https://USERNAME.pythonanywhere.com`.
+5. Create it, copy the **Client ID** that ends in `.apps.googleusercontent.com`, and put it in `CLIENT_ID` in `billahead/google_login.py`.
+
+The client ID isn't a secret. The **client secret** isn't used, so never put it in the project. The app keeps only the Google account's ID and email.
+
 ## Bangalore prices
 
 For BESCOM homes (LT-1), checked on 28 December 2026:
@@ -92,6 +104,7 @@ It doesn't include late fees, arrears or solar credits, so a printed bill with t
 | `billahead/insights.py` | Forecast, unusual months, this month's estimate |
 | `billahead/split.py` | Fair splitting |
 | `billahead/store.py` | The SQLite database |
+| `billahead/google_login.py` | Checks Google sign-ins |
 | `billahead/pages.py`, `accounts.py` | The web pages and log-in |
 | `tests/` | Run with `pip install -r requirements-dev.txt`, then `python -m pytest` |
 | `classic/` | The original terminal version. It needs `pip install pandas`. Run it from this folder: `python classic/step5_user_menu.py` |

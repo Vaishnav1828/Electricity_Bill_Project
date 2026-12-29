@@ -42,7 +42,7 @@ def free_port(first):
 
 def serve(app, args):
     port = free_port(args.port)
-    address = f"http://127.0.0.1:{port}"
+    address = f"http://localhost:{port}"
     print(f"\nBill Ahead is running at {address}")
     print("Keep this window open while you use it. Close it to stop the app.\n", flush=True)
     if not args.no_browser:
